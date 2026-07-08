@@ -80,12 +80,63 @@ def _is_valid_dsl_program(program: str) -> bool:
     - Must not contain '=', '+', '*', or '/' (which indicate raw arithmetic equations, not DSL functions).
     - Can contain minus sign '-' if it represents a negative number (e.g., add(-167.4, -53.3)).
     - Must contain at least one valid DSL operator or a step reference (e.g. #0).
-
-    TODO: Implement this validation check.
     """
-    # --- YOUR CODE HERE ---
-    # Delete the raise statement below and replace it with your implementation.
-    raise NotImplementedError("_is_valid_dsl_program() is not implemented yet.")
+    
+    # Reject empty strings or non-strings
+    if not program or not isinstance(program, str):
+        return False
+    
+    program = program.strip()
+    if not program:
+        return False
+    
+    # List of valid DSL operations
+    valid_ops = {
+        "add", "subtract", "multiply", "divide", 
+        "table_max", "table_min", "table_sum", "table_average",
+        "exp", "greater", "abs"
+    }
+    
+    # Reject if contains equals sign (raw equation indicator)
+    if "=" in program:
+        return False
+    
+    # Check if at least one valid operation exists by looking for "op(" pattern
+    has_valid_op = any(f"{op}(" in program for op in valid_ops)
+    has_step_ref = "#" in program
+    
+    if not (has_valid_op or has_step_ref):
+        return False
+    
+    # Check for nesting: parenthesis depth should never exceed 1
+    # Nested calls like divide(table_average(...), ...) would reach depth 2
+    max_depth = 0
+    current_depth = 0
+    
+    for char in program:
+        if char == '(':
+            current_depth += 1
+            max_depth = max(max_depth, current_depth)
+        elif char == ')':
+            current_depth -= 1
+    
+    # Nesting detected if max_depth > 1
+    if max_depth > 1:
+        return False
+    
+    # Check for raw arithmetic operators (+, *, /) at top level (outside all parens)
+    # These indicate raw equations, not DSL
+    depth = 0
+    for char in program:
+        if char == '(':
+            depth += 1
+        elif char == ')':
+            depth -= 1
+        elif char in ('+', '*', '/') and depth == 0:
+            # Raw operator at top level is invalid
+            return False
+    
+    return True
 
 
 def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optional[str] = None) -> str:
