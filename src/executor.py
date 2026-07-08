@@ -99,23 +99,21 @@ class TokenBudget:
         TODO: Implement this method to accumulate token usage from an EvalResult
         into qwen_input and qwen_output.
         """
-        # --- YOUR CODE HERE ---
-        pass
+        self.qwen_input += result.total_input_tokens
+        self.qwen_output += result.total_output_tokens
 
     def add_meta(self, tokens: int) -> None:
         """
         TODO: Implement this method to accumulate meta-agent token usage (reflect/propose).
         """
-        # --- YOUR CODE HERE ---
-        pass
+        self.meta_total += tokens
 
     @property
     def qwen_total(self) -> int:
         """
         TODO: Return the sum of qwen_input and qwen_output tokens.
         """
-        # --- YOUR CODE HERE ---
-        return 0
+        return self.qwen_input + self.qwen_output
 
     def summary(self) -> str:
         return (
@@ -319,9 +317,113 @@ def evaluate(
     logger.info("Evaluating strategy %s on %s split.", strategy.id[:8], split)
     start_time = time.time()
 
-    # --- YOUR CODE HERE ---
-    # Delete the raise statement below and replace it with your implementation.
-    raise NotImplementedError("evaluate() is not implemented yet.")
+    eval_items: list[tuple[str, str, str, str, str, list[list[str]], str]] = []
+    prompts: list[str] = []
+    enable_thinking = strategy.cot_format != CoTFormat.NONE
+
+    #Parse each row in dataset (using _parse_row) to get context/questions.
+    for idx, row in enumerate(tqdm(dataset, desc=f"Building {split} prompts")):
+        question_id = str(row.get("id", idx))
+        for passage, question, gold, q_type, table, exe_ans in _parse_row(row, idx):
+            #Build prompts
+            user_message = build_prompt(strategy, passage, question)
+            prompt = model.format_prompt(
+                system_message=_SYSTEM_MESSAGE,
+                user_message=user_message,
+                enable_thinking=enable_thinking,
+            )
+            prompts.append(prompt)
+            eval_items.append((question_id, passage, question, gold, q_type, table, exe_ans))
+
+    #Batch inference
+    generations = model.generate_batch(prompts, cot_format=enable_thinking) if prompts else []
+
+    per_question: list[QuestionResult] = []
+    total_correct = 0
+    total_input_tokens = 0
+    total_output_tokens = 0
+    correct_by_type: dict[str, int] = {}
+    count_by_type: dict[str, int] = {}
+
+    #Compare each prediction to gold program
+    for item, generation in zip(eval_items, generations):
+        question_id, passage, question, gold, q_type, table, exe_ans = item
+        predicted = generation.predicted_answer or extract_answer(generation.raw_output)
+
+        total_input_tokens += generation.input_tokens
+        total_output_tokens += generation.output_tokens
+        count_by_type[q_type] = count_by_type.get(q_type, 0) + 1
+
+        gold_val: Optional[float] = None
+        predicted_val: Optional[float] = None
+
+        if exe_ans not in (None, ""):
+            try:
+                gold_val = float(str(exe_ans).replace(",", ""))
+            except (TypeError, ValueError):
+                gold_val = None
+
+        #Fallback if exe_ans is None
+        if gold_val is None:
+            try:
+                gold_val = evaluate_program(gold, table)
+            except Exception:
+                gold_val = None
+
+        if predicted:
+            try:
+                predicted_val = evaluate_program(predicted, table)
+            except Exception:
+                predicted_val = None
+
+        is_correct = False
+        if predicted_val is not None and gold_val is not None:
+            is_correct = abs(predicted_val - gold_val) <= 1e-4
+
+        if not is_correct and predicted:
+            is_correct = normalize_program(predicted) == normalize_program(gold)
+
+        if is_correct:
+            total_correct += 1
+            correct_by_type[q_type] = correct_by_type.get(q_type, 0) + 1
+
+        per_question.append(
+            QuestionResult(
+                question_id=question_id,
+                passage=passage,
+                question=question,
+                gold_answer=gold,
+                predicted_answer=predicted,
+                is_correct=is_correct,
+                raw_output=generation.raw_output,
+                question_type=q_type,
+                input_tokens=generation.input_tokens,
+                output_tokens=generation.output_tokens,
+                gold_val=gold_val,
+                predicted_val=predicted_val,
+            )
+        )
+
+    accuracy_by_type = {
+        q_type: correct_by_type.get(q_type, 0) / count
+        for q_type, count in count_by_type.items()
+        if count
+    }
+    accuracy = total_correct / len(eval_items) if eval_items else 0.0
+
+    return EvalResult(
+        strategy_id=strategy.id,
+        split=split,
+        num_examples=len(eval_items),
+        num_correct=total_correct,
+        accuracy=accuracy,
+        accuracy_by_type=accuracy_by_type,
+        count_by_type=count_by_type,
+        per_question=per_question,
+        total_input_tokens=total_input_tokens,
+        total_output_tokens=total_output_tokens,
+        elapsed_seconds=time.time() - start_time,
+    )
 
 
 # ------------------------------------------------------------------

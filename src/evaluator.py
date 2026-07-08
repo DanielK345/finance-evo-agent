@@ -76,6 +76,8 @@ def evaluate_program(program: str, table: List[List[str]]) -> float:
             if arg.startswith("#"):
                 try:
                     idx = int(arg[1:])
+                    if idx >= len(results):
+                        raise ValueError(f"index {idx} out of range for results of length {len(results)}!")
                     resolved_args.append(results[idx])
                 except (ValueError, IndexError):
                     raise ValueError(f"Invalid reference {arg}")

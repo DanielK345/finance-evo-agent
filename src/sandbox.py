@@ -57,8 +57,36 @@ def run_sandbox_prediction(model_name: str = "QuantTrio/Qwen3.5-4B-AWQ") -> tupl
       6. Generate the response using model.generate_text(prompt, max_new_tokens=512, temperature=0.0).
       7. Return (raw_model_response, gold_program).
     """
-    # --- YOUR CODE HERE ---
-    raise NotImplementedError("run_sandbox_prediction() is not implemented yet.")
+
+    #Load dataset
+    train_split, _ = load_data_splits(train_size=1, dev_size=1)
+    if not train_split:
+        raise ValueError("No training examples available for sandbox prediction.")
+
+    #Extract first training sample, including context, question, answer
+    example = train_split[0]
+    passage = example.get("context") or ""
+    question = example.get("question") or ""
+    gold_program = example.get("answer") or ""
+
+    #Load model
+    model = get_model(model_name)
+
+    #Format simple zero-shot prompt template
+    prompt_template = (
+        "Hãy giải bài toán tài chính sau bằng cách viết chương trình dạng hàm toán học.\n\n"
+        "Bối cảnh:\n{passage}\n\n"
+        "Câu hỏi: {question}"
+    )
+    user_message = prompt_template.format(passage=passage, question=question)
+    #Build final prompt
+    prompt = model.format_prompt(
+        system_message="Bạn là một trợ lý AI chuyên phân tích tài chính tiếng Việt. Nhiệm vụ của bạn là viết chương trình dạng các hàm toán học để trả lời câu hỏi dựa trên văn bản và bảng số liệu được cung cấp.",
+        user_message=user_message,
+        enable_thinking=True,
+    )
+    raw_response = model.generate_text(prompt, max_new_tokens=512, temperature=0.0)
+    return raw_response, gold_program
 
 def run_sandbox_accuracy_check(model: QwenInference, dev_size: int = 50) -> dict:
     """Evaluate zero-shot baseline accuracy on the development split."""

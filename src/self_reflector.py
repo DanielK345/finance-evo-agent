@@ -82,10 +82,18 @@ def _build_reflect_message(strategy: Strategy, eval_result: EvalResult, progress
     # - Else:
     #   - select top_k = 5 failures
     # ----------------------------------------------------------------
-    # --- YOUR CODE HERE ---
-    top_k = 5 # Placeholder
-
     iteration = strategy.metadata.iteration
+    
+    if progressive:
+        if iteration <= 1:
+            top_k = 5
+        elif iteration == 2:
+            top_k = 3
+        else:  # iteration >= 3
+            top_k = 1
+    else:
+        top_k = 5
+
     logger.info("Self-Reflector Progressive Context: iteration=%d, selected top_k=%d failures.", iteration, top_k)
     failures = eval_result.failures(top_k=top_k)
     lines.append("\n=== Các lỗi sai tiêu biểu ===")
@@ -122,7 +130,7 @@ def reflect_self(
     """
     Use the Qwen inference model itself to reflect on evaluation results.
 
-    TODO: Implement the reflection loop with Pydantic schema validation.
+    Implement the reflection loop with Pydantic schema validation.
     Steps:
       1. Build reflect message.
       2. Call model.generate_text to perform a first-pass free-form analysis.
@@ -131,6 +139,85 @@ def reflect_self(
       5. Validate and parse the returned JSON into the Reflection class.
       6. Return Reflection object and estimated token usage.
     """
-    # --- YOUR CODE HERE ---
-    # Delete the raise statement below and replace it with your implementation.
-    raise NotImplementedError("reflect_self() is not implemented yet.")
+    
+    # Step 1: Build the reflection message
+    reflect_message = _build_reflect_message(strategy, eval_result, progressive=progressive)
+    
+    total_meta_tokens = 0
+    
+    # Step 2: First-pass free-form analysis with thinking enabled
+    logger.debug("Calling reflect first-pass analysis...")
+    first_pass_response = model.generate_text(
+        system_message=_SYSTEM_REFLECT,
+        user_message=reflect_message,
+        enable_thinking=True
+    )
+    
+    # Estimate token usage for first pass
+    total_meta_tokens += model.count_tokens(_SYSTEM_REFLECT)
+    total_meta_tokens += model.count_tokens(reflect_message)
+    total_meta_tokens += model.count_tokens(first_pass_response)
+    
+    # Step 3: Clean thinking tags from the output
+    cleaned_response = re.sub(r'<think>.*?</think>', '', first_pass_response, flags=re.DOTALL).strip()
+    
+    # Step 4-5: Second-pass coercion with guided JSON (with retries)
+    json_coercion_prompt = (
+        f"Dựa trên phân tích trên, hãy cấu trúc lại kết luận thành định dạng JSON có cấu trúc. "
+        f"Phải có đầy đủ các trường: accuracy_by_type, failure_patterns, hypothesis, summary.\n\n"
+        f"Phân tích trước: {cleaned_response}"
+    )
+    
+    parsed_reflection = None
+    
+    for attempt in range(max_retries):
+        try:
+            logger.debug(f"Coercion attempt {attempt + 1}/{max_retries}...")
+            json_response = model.generate_text(
+                system_message=_SYSTEM_REFLECT,
+                user_message=json_coercion_prompt,
+                enable_thinking=False,
+                guided_json=ReflectionSchema.model_json_schema()
+            )
+            
+            # Estimate token usage for coercion pass
+            total_meta_tokens += model.count_tokens(json_coercion_prompt)
+            total_meta_tokens += model.count_tokens(json_response)
+            
+            # Parse JSON
+            schema_dict = json.loads(json_response)
+            schema = ReflectionSchema(**schema_dict)
+            
+            # Create Reflection object from schema
+            parsed_reflection = Reflection(
+                strategy_id=strategy.id,
+                accuracy_by_type=schema.accuracy_by_type,
+                top_failures=[],  # Not directly in schema, can be empty
+                hypothesis=schema.hypothesis,
+                summary=schema.summary,
+                raw_response=first_pass_response
+            )
+            
+            logger.debug(f"Successfully parsed reflection on attempt {attempt + 1}")
+            break
+            
+        except (json.JSONDecodeError, ValueError, TypeError) as e:
+            logger.debug(f"JSON parsing failed on attempt {attempt + 1}: {e}")
+            if attempt == max_retries - 1:
+                logger.warning(f"All {max_retries} coercion attempts failed. Falling back to default reflection.")
+    
+    # Fallback if all parsing attempts failed
+    if parsed_reflection is None:
+        logger.warning(f"Reflection parsing failed after {max_retries} retries. Using fallback.")
+        parsed_reflection = Reflection(
+            strategy_id=strategy.id,
+            accuracy_by_type=eval_result.accuracy_by_type,
+            top_failures=[],
+            hypothesis="Chiến lược hiện tại yếu nhất ở các loại câu hỏi có độ chính xác thấp nhất. Cần cải thiện định dạng output hoặc hướng dẫn.",
+            summary="Fallback reflection: Không thể phân tích chi tiết. Hãy xem xét thay đổi hướng dẫn prompt hoặc định dạng output.",
+            raw_response=first_pass_response
+        )
+        # Don't count tokens for fallback path
+        return parsed_reflection, 0
+    
+    return parsed_reflection, total_meta_tokens
