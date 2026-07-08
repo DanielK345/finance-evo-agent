@@ -232,12 +232,24 @@ def run_smoke():
 
 @app.local_entrypoint()
 def main():
-    run.spawn()
+    """Run the full evolution loop and wait for completion."""
+    print("Starting evolution run on Modal...")
+    try:
+        run.remote()
+        print("Evolution run completed successfully!")
+    except Exception as e:
+        print(f"Error during evolution run: {e}")
+        import traceback
+        traceback.print_exc()
+        raise
 
 
 @app.local_entrypoint()
 def test():
-    run_test.spawn()
+    """Run a quick test on Modal."""
+    print("Starting test run on Modal...")
+    run_test.remote()
+    print("Test run completed!")
 
 
 @app.local_entrypoint()
