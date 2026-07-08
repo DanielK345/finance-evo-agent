@@ -46,9 +46,53 @@ def select_parent_strategy(
     - 'original': Always mutate from the original seed strategy (iteration 0).
     - 'probabilistic': Select from Best, Original, and Latest based on the provided probabilities.
     """
-    # --- YOUR CODE HERE ---
-    # Delete the raise statement below and replace it with your implementation.
-    raise NotImplementedError("select_parent_strategy() is not implemented yet.")
+    if not history.strategies:
+        return None
+    
+    if afo_mode == "none":
+        return history.strategies[-1]
+    
+    elif afo_mode == "best":
+        best_strategy = history.strategies[0]
+        best_dev_acc = -1.0
+        for s in history.strategies:
+            if s.metadata and s.metadata.dev_accuracy is not None:
+                if s.metadata.dev_accuracy > best_dev_acc:
+                    best_dev_acc = s.metadata.dev_accuracy
+                    best_strategy = s
+        return best_strategy
+    
+    elif afo_mode == "original":
+        return history.strategies[0]
+    
+    elif afo_mode == "probabilistic":
+        import numpy as np
+        
+        # Find best strategy
+        best_strategy = history.strategies[0]
+        best_dev_acc = -1.0
+        for s in history.strategies:
+            if s.metadata and s.metadata.dev_accuracy is not None:
+                if s.metadata.dev_accuracy > best_dev_acc:
+                    best_dev_acc = s.metadata.dev_accuracy
+                    best_strategy = s
+        
+        original_strategy = history.strategies[0]
+        latest_strategy = history.strategies[-1]
+        
+        candidates = [best_strategy, original_strategy, latest_strategy]
+        probabilities = [afo_prob_best, afo_prob_original, afo_prob_latest]
+        
+        # Normalize probabilities
+        total = sum(probabilities)
+        probabilities = [p / total for p in probabilities]
+        
+        selected = np.random.choice(candidates, p=probabilities)
+        return selected
+    
+    else:
+        # Default to latest
+        return history.strategies[-1]
 
 
 def select_curriculum_dataset(train_dataset: Dataset, iteration: int, train_size: int) -> Dataset:

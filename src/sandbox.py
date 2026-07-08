@@ -122,6 +122,10 @@ def run_sandbox_accuracy_check(model: QwenInference, dev_size: int = 50) -> dict
         correct = is_program_correct(res.raw_output, g_prog, table, exe_ans)
         if correct:
             num_correct += 1
+        
+        # Extract the predicted program from raw output
+        from src.model import extract_answer
+        predicted_program = extract_answer(res.raw_output)
             
         samples.append({
             "index": idx,
@@ -129,6 +133,7 @@ def run_sandbox_accuracy_check(model: QwenInference, dev_size: int = 50) -> dict
             "question": ex.get("question") or "",
             "gold_program": g_prog,
             "pred_raw": res.raw_output,
+            "predicted_answer": predicted_program,
             "is_correct": correct
         })
             
