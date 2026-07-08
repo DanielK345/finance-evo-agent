@@ -274,6 +274,168 @@ def propose_self(
       7. Validate generated/extracted few-shot programs using _is_valid_dsl_program().
       8. Return a new Strategy object and meta token usage.
     """
-    # --- YOUR CODE HERE ---
-    # Delete the raise statement below and replace it with your implementation.
-    raise NotImplementedError("propose_self() is not implemented yet.")
+    
+    # Step 1: Build propose message
+    propose_message = _build_propose_message(history, parent_strategy_id=parent_strategy_id)
+    
+    # Get parent strategy and reflection for later use
+    parent_strategy = None
+    parent_reflection = None
+    if parent_strategy_id is not None:
+        for s, r in zip(history.strategies, history.reflections):
+            if s.id == parent_strategy_id:
+                parent_strategy = s
+                parent_reflection = r
+                break
+    if parent_strategy is None:
+        parent_strategy = history.latest_strategy()
+        parent_reflection = history.latest_reflection()
+    
+    total_meta_tokens = 0
+    
+    # Step 2: Call model to generate a free-form proposal with thinking enabled
+    logger.debug("Calling propose first-pass generation...")
+    prompt = model.format_prompt(
+        system_message=_SYSTEM_PROPOSE,
+        user_message=propose_message,
+        enable_thinking=True
+    )
+    first_pass_response = model.generate_text(prompt, max_new_tokens=512, temperature=0.0)
+    
+    # Estimate token usage for first pass
+    total_meta_tokens += model.count_tokens(_SYSTEM_PROPOSE)
+    total_meta_tokens += model.count_tokens(propose_message)
+    total_meta_tokens += model.count_tokens(first_pass_response)
+    
+    # Step 3: Clean thinking tags
+    cleaned_response = re.sub(r'<think>.*?</think>', '', first_pass_response, flags=re.DOTALL).strip()
+    
+    # Step 4: Coerce into JSON ProposerSchema (with retries)
+    json_coercion_prompt_content = (
+        f"Dựa trên phân tích trên, hãy cấu trúc lại đề xuất thành định dạng JSON có cấu trúc. "
+        f"Phải có đầy đủ các trường: hypothesis, instruction_phrasing, cot_format, few_shot_examples, reasoning.\n\n"
+        f"Phân tích trước: {cleaned_response}"
+    )
+    
+    parsed_schema = None
+    
+    for attempt in range(max_retries):
+        try:
+            logger.debug(f"Coercion attempt {attempt + 1}/{max_retries}...")
+            json_prompt = model.format_prompt(
+                system_message=_SYSTEM_PROPOSE,
+                user_message=json_coercion_prompt_content,
+                enable_thinking=False
+            )
+            json_response = model.generate_text(json_prompt, max_new_tokens=512, temperature=0.0, guided_json=ProposerSchema.model_json_schema())
+            
+            # Estimate token usage for coercion pass
+            total_meta_tokens += model.count_tokens(json_coercion_prompt_content)
+            total_meta_tokens += model.count_tokens(json_response)
+            
+            # Parse JSON
+            schema_dict = json.loads(json_response)
+            parsed_schema = ProposerSchema(**schema_dict)
+            
+            logger.debug(f"Successfully parsed proposal on attempt {attempt + 1}")
+            break
+            
+        except (json.JSONDecodeError, ValueError, TypeError) as e:
+            logger.debug(f"JSON parsing failed on attempt {attempt + 1}: {e}")
+            if attempt == max_retries - 1:
+                logger.warning(f"All {max_retries} coercion attempts failed. Using fallback.")
+    
+    # If coercion failed, use fallback
+    if parsed_schema is None:
+        logger.warning("Proposal parsing failed. Using conservative parent mutation.")
+        new_strategy = Strategy(
+            id=str(uuid.uuid4()),
+            prompt_template=parent_strategy.prompt_template if parent_strategy else "Conservative fallback template",
+            cot_format=parent_strategy.cot_format if parent_strategy else CoTFormat.NONE,
+            few_shot_examples=parent_strategy.few_shot_examples if parent_strategy else [],
+            retrieval_config=RetrievalConfig(enabled=False),
+            metadata=StrategyMetadata(
+                iteration=len(history.strategies),
+                parent_id=parent_strategy.id if parent_strategy else None
+            )
+        )
+        return new_strategy, 0
+    
+    # Step 5: Identify weakest category from parent reflection
+    weakest_category = None
+    if parent_reflection and parent_reflection.accuracy_by_type:
+        weakest_category = min(parent_reflection.accuracy_by_type, key=parent_reflection.accuracy_by_type.get)
+        logger.debug(f"Weakest category: {weakest_category}")
+    
+    # Step 6: Select up to 2 matching training examples and generate CoT reasoning
+    new_few_shot_examples = []
+    
+    # Preserve parent few-shot examples
+    if parent_strategy and parent_strategy.few_shot_examples:
+        new_few_shot_examples.extend(parent_strategy.few_shot_examples)
+    
+    # Select up to 2 new examples from train_dataset matching weakest category
+    selected_new_examples = []
+    if train_dataset and weakest_category:
+        candidates = []
+        for row in train_dataset:
+            gold_program = row.get("answer", "")
+            q_type = classify_question_type(gold_program)
+            if q_type == weakest_category:
+                candidates.append(row)
+        
+        # Take up to 2 candidates
+        selected_new_examples = candidates[:2]
+    
+    # Step 7: Generate and validate few-shot examples
+    for example_row in selected_new_examples:
+        passage = example_row.get("context", "")
+        question = example_row.get("question", "")
+        program = example_row.get("answer", "")
+        
+        # Validate program
+        if not _is_valid_dsl_program(program):
+            logger.warning(f"Skipping invalid program: {program}")
+            continue
+        
+        category = classify_question_type(program)
+        
+        # Generate CoT reasoning
+        reasoning = generate_few_shot_reasoning(
+            passage=passage,
+            question=question,
+            program=program,
+            category=category,
+            model=model,
+            max_attempts=3
+        )
+        
+        # Add to few-shot examples
+        few_shot_ex = FewShotExample(
+            passage=passage,
+            question=question,
+            answer=program,
+            reasoning=reasoning
+        )
+        new_few_shot_examples.append(few_shot_ex)
+    
+    # Step 8: Build new Strategy from parsed schema
+    # Validate CoTFormat
+    cot_value = parsed_schema.cot_format.lower()
+    if cot_value not in _VALID_COT:
+        cot_value = "none"
+    cot_format = CoTFormat(cot_value)
+    
+    new_strategy = Strategy(
+        id=str(uuid.uuid4()),
+        prompt_template=parsed_schema.instruction_phrasing,
+        cot_format=cot_format,
+        few_shot_examples=new_few_shot_examples,
+        retrieval_config=RetrievalConfig(enabled=False),
+        metadata=StrategyMetadata(
+            iteration=len(history.strategies),
+            parent_id=parent_strategy.id if parent_strategy else None
+        )
+    )
+    
+    return new_strategy, total_meta_tokens
