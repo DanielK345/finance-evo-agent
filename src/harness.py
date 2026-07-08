@@ -11,6 +11,7 @@ Orchestrates T iterations of:
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from dataclasses import dataclass
@@ -147,8 +148,40 @@ def run_smoke_test(
          (to prevent infinite looping/truncation).
       6. Return True if valid, False otherwise. Make sure to restore model.max_new_tokens at the end.
     """
-    # --- YOUR CODE HERE ---
-    raise NotImplementedError("run_smoke_test() is not implemented yet.")
+    try:
+        # 1. Select up to 5 examples
+        smoke_dataset = Dataset.from_list(list(train_dataset)[:5])
+        
+        # 2. Set max_new_tokens based on CoT format
+        original_max_tokens = model.max_new_tokens
+        if strategy.cot_format.value == "cot":
+            model.max_new_tokens = 4096
+        else:
+            model.max_new_tokens = 256
+        
+        try:
+            # 3. Evaluate on smoke test subset
+            eval_result = evaluate(strategy, smoke_dataset, model)
+            
+            # 4. Check that at least one prediction succeeded
+            has_predictions = any(r.predicted_answer is not None for r in eval_result.per_question)
+            if not has_predictions:
+                return False
+            
+            # 5. Check average output tokens doesn't exceed 90% of limit
+            if eval_result.per_question:
+                avg_output_tokens = eval_result.total_output_tokens / len(eval_result.per_question)
+                token_limit_90pct = model.max_new_tokens * 0.9
+                if avg_output_tokens > token_limit_90pct:
+                    return False
+            
+            return True
+        finally:
+            # 6. Restore original max_new_tokens
+            model.max_new_tokens = original_max_tokens
+    except Exception as e:
+        logger.warning("Smoke test failed with exception: %s", e)
+        return False
 
 
 def run_evoagent(
@@ -205,9 +238,116 @@ def run_evoagent(
 
     logger.info("Starting EvoAgent loop. Iterations %d–%d (T=%d).", start_iteration, T - 1, T)
 
-    # --- YOUR CODE HERE ---
-    # Delete the raise statement below and replace it with your implementation.
-    raise NotImplementedError("run_evoagent() is not implemented yet.")
+    for iteration in range(start_iteration, T):
+        logger.info("\n" + "=" * 70)
+        logger.info("ITERATION %d / %d", iteration, T - 1)
+        logger.info("=" * 70)
+        
+        # 1. Propose strategy
+        if iteration == 0:
+            strategy = make_seed_strategy()
+            logger.info("Iteration 0: Using seed strategy.")
+        else:
+            parent = select_parent_strategy(
+                history,
+                afo_mode,
+                afo_prob_best,
+                afo_prob_original,
+                afo_prob_latest,
+            )
+            strategy = None
+            for attempt in range(3):
+                proposed, _ = propose_self(parent, history, model)
+                if run_smoke_test(proposed, train_dataset, model):
+                    strategy = proposed
+                    logger.info("Proposed strategy passed smoke test (attempt %d/3).", attempt + 1)
+                    break
+            
+            if strategy is None:
+                logger.warning("All 3 proposals failed smoke test. Using parent as fallback.")
+                strategy = parent
+        
+        # 2. Set model.max_new_tokens dynamically
+        if strategy.cot_format.value == "cot":
+            model.max_new_tokens = 4096
+        else:
+            model.max_new_tokens = 256
+        
+        # 3. Evaluate on train subset and dev split
+        if use_curriculum:
+            train_subset = select_curriculum_dataset(train_dataset, iteration, train_size)
+        else:
+            train_rows = list(train_dataset)[:train_size]
+            train_subset = Dataset.from_list(train_rows)
+        
+        logger.info("Evaluating on %d train examples...", len(train_subset))
+        train_result = evaluate(strategy, train_subset, model)
+        logger.info("Train accuracy: %.3f", train_result.accuracy)
+        
+        logger.info("Evaluating on %d dev examples...", len(dev_dataset))
+        dev_result = evaluate(strategy, dev_dataset, model)
+        logger.info("Dev accuracy: %.3f", dev_result.accuracy)
+        
+        # 4. Accumulate token usage
+        budget.add_eval(train_result)
+        budget.add_eval(dev_result)
+        
+        # Update strategy metadata
+        strategy.metadata = StrategyMetadata(
+            iteration=iteration,
+            train_accuracy=train_result.accuracy,
+            dev_accuracy=dev_result.accuracy,
+            token_cost_claude=0,
+            token_cost_qwen=train_result.total_input_tokens + train_result.total_output_tokens +
+                           dev_result.total_input_tokens + dev_result.total_output_tokens,
+        )
+        
+        history.strategies.append(strategy)
+        history.reflections.append(None)  # Reserve slot for reflection
+        
+        # Write strategy record to history.jsonl
+        record_data = {
+            "record_type": "strategy",
+            "data": strategy.to_dict()
+        }
+        history.path.parent.mkdir(parents=True, exist_ok=True)
+        with history.path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record_data, ensure_ascii=False) + "\n")
+        
+        _save_strategy_json(strategy, output_dir, iteration)
+        _save_eval_result(train_result, output_dir, iteration, "train")
+        _save_eval_result(dev_result, output_dir, iteration, "dev")
+        
+        # 5. Reflect on errors (except last iteration)
+        if iteration < T - 1:
+            logger.info("Reflecting on errors...")
+            reflection, _ = reflect_self(strategy, dev_result, history, model, progressive_reflections)
+            history.reflections[-1] = reflection  # Update the last slot
+            
+            # Write reflection record to history.jsonl
+            record_data = {
+                "record_type": "reflection",
+                "data": reflection.to_dict()
+            }
+            with history.path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record_data, ensure_ascii=False) + "\n")
+            
+            _save_reflection_json(reflection, output_dir, iteration)
+        
+        _print_leaderboard(history)
+        
+        # Early stopping
+        if dev_result.accuracy >= early_stop_accuracy:
+            logger.info("Reached early stopping accuracy (%.3f >= %.3f). Stopping.", 
+                       dev_result.accuracy, early_stop_accuracy)
+            break
+    
+    logger.info("\n" + "=" * 70)
+    logger.info("EvoAgent loop completed.")
+    logger.info("=" * 70)
+    _print_leaderboard(history)
+    
+    return history
 
 
 # ------------------------------------------------------------------

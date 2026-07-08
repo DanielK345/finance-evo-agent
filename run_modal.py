@@ -37,22 +37,41 @@ def run():
     import shutil
     shutil.rmtree("/runs/exp_self", ignore_errors=True)
     os.chdir("/evoagent")
-    subprocess.run(
-        [
-            "python", "main.py",
-            "--T", "5",
-            "--dataset", "local_financial_qa",
-            "--output-dir", "/runs/exp_self",
-            "--train-size", "200",
-            "--dev-size", "240",
-            "--model", "QuantTrio/Qwen3.5-4B-AWQ",
-            "--gpu-memory-utilization", "0.7",
-            "--progressive-reflections",
-            "--use-curriculum",
-            "--afo-mode", "best",
-        ],
-        check=True,
-    )
+    
+    try:
+        result = subprocess.run(
+            [
+                "python", "main.py",
+                "--T", "5",
+                "--dataset", "local_financial_qa",
+                "--output-dir", "/runs/exp_self",
+                "--train-size", "200",
+                "--dev-size", "240",
+                "--model", "QuantTrio/Qwen3.5-4B-AWQ",
+                "--gpu-memory-utilization", "0.7",
+                "--progressive-reflections",
+                "--use-curriculum",
+                "--afo-mode", "best",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        
+        if result.returncode != 0:
+            print(f"ERROR: main.py failed with return code {result.returncode}")
+            print(f"STDOUT:\n{result.stdout}")
+            print(f"STDERR:\n{result.stderr}")
+            raise RuntimeError(f"main.py execution failed with code {result.returncode}")
+        else:
+            print("main.py completed successfully")
+            print(f"STDOUT:\n{result.stdout}")
+            
+    except Exception as e:
+        print(f"ERROR during main.py execution: {e}")
+        import traceback
+        traceback.print_exc()
+        raise
     
     # Generate evolution_proof.json
     import sys
