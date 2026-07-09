@@ -426,10 +426,10 @@ def make_seed_strategy() -> Strategy:
         reasoning="<think>Câu hỏi yêu cầu tính tổng lợi nhuận từ bảng. Tôi sẽ sử dụng hàm table_sum trên cột 'Lợi nhuận' mà không có điều kiện lọc.</think>\n{\n  \"Program syntax\": \"table_sum(Lợi nhuận, none)\"\n}",
     )
     ex4 = FewShotExample(
-        passage="Báo cáo tài chính cho thấy tổng tài sản của công ty là 10.000 tỷ đồng và tổng nợ phải trả là 4.000 tỷ đồng.",
-        question="Tính vốn chủ sở hữu của công ty.",
-        answer="subtract(10000, 4000)",
-        reasoning="<think>Vốn chủ sở hữu được tính bằng cách lấy tổng tài sản trừ đi tổng nợ phải trả. Phép tính là subtract(10000, 4000).</think>\n{\n  \"Program syntax\": \"subtract(10000, 4000)\"\n}",
+        passage="Lợi nhuận của công ty trong ba năm 2020, 2021, và 2022 lần lượt là 150 tỷ, 175 tỷ, và 200 tỷ đồng.",
+        question="Tính lợi nhuận trung bình của công ty trong giai đoạn 2020-2022.",
+        answer="add(150, 175), add(#0, 200), divide(#1, 3)",
+        reasoning="<think>Để tính lợi nhuận trung bình, trước tiên tôi cần cộng lợi nhuận của cả 3 năm: 150, 175, và 200. Sau đó, tôi sẽ chia tổng này cho số năm, là 3. Chương trình sẽ có 3 bước: cộng hai số đầu, cộng số thứ ba, và cuối cùng là chia cho 3.</think>\n{\n  \"Program syntax\": \"add(150, 175), add(#0, 200), divide(#1, 3)\"\n}",
     )
     return Strategy(
         id=str(uuid.uuid4()),
