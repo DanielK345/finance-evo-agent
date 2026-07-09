@@ -149,7 +149,7 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
         lines.append(f"  Template: {s.prompt_template[:300]!r}")
         if r is not None:
             lines.append(f"  Loại câu hỏi yếu nhất: {min(r.accuracy_by_type, key=r.accuracy_by_type.get) if r.accuracy_by_type else 'unknown'}")
-            lines.append(f"  Giả thuyết: {r.hypothesis[:200]}")
+            lines.append(f"  Giả thuyết: {r.hypothesis}")
 
     # Find parent strategy
     parent_strategy = None
