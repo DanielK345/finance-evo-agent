@@ -257,15 +257,24 @@ def run_evoagent(
             )
             strategy = None
             for attempt in range(3):
-                proposed, _ = propose_self(history, model, parent_strategy_id=parent.id)
+                proposed, _ = propose_self(
+                    history,
+                    model,
+                    parent_strategy_id=parent.id,
+                    train_dataset=train_dataset,
+                )
                 if run_smoke_test(proposed, train_dataset, model):
                     strategy = proposed
                     logger.info("Proposed strategy passed smoke test (attempt %d/3).", attempt + 1)
                     break
             
             if strategy is None:
-                logger.warning("All 3 proposals failed smoke test. Using parent as fallback.")
-                strategy = parent
+                fallback_parent = history.best_strategy() or parent
+                logger.warning(
+                    "All 3 proposals failed smoke test. Falling back to best-known strategy %s.",
+                    fallback_parent.id[:8],
+                )
+                strategy = fallback_parent
         
         # 2. Set model.max_new_tokens dynamically
         if strategy.cot_format.value == "cot":

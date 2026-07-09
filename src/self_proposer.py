@@ -177,7 +177,8 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
     lines.append(f"\n=== Nhiệm vụ ===")
     lines.append(
         f"Hãy đề xuất một chiến lược mới bằng cách thay đổi/tối ưu trực tiếp từ chiến lược gốc (Parent Strategy: {parent_strategy.id[:8] if parent_strategy else 'None'}). "
-        f"Không tối ưu dựa trên các chiến lược khác hoặc chiến lược gần đây nhất nếu nó khác chiến lược gốc này. "
+        f"Nếu chiến lược gốc đang cho kết quả tốt hơn chiến lược gần nhất, hãy giữ nguyên phần tốt và chỉ thay đổi một hoặc hai hướng dẫn nhỏ. "
+        f"Giữ trọng tâm vào việc trích xuất số chính xác, chọn phép toán đúng, và trả về DUY NHẤT một PROGRAM DSL hợp lệ. "
         f"Đề xuất cho iteration {next_iter}."
     )
     return "\n".join(lines)
@@ -189,7 +190,8 @@ def _normalize_program_instruction(instruction: str, cot_format: CoTFormat) -> s
         anchor = (
             "Bạn là trợ lý AI chuyên giải toán tài chính tiếng Việt. "
             "Khi trả lời, chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
-            "KHÔNG thêm giải thích, bình luận, hay văn bản nào khác."
+            "KHÔNG thêm giải thích, bình luận, hay văn bản nào khác. "
+            "Nếu bạn không thể tạo ra chương trình DSL hợp lệ, hãy trả về EXACTLY: PROGRAM: invalid."
         )
     else:
         anchor = (
@@ -391,7 +393,7 @@ def propose_self(
     # Step 6: Select up to 2 matching training examples and generate CoT reasoning
     new_few_shot_examples = []
     
-    # Preserve parent few-shot examples
+    # Preserve parent few-shot examples as a stable anchor.
     if parent_strategy and parent_strategy.few_shot_examples:
         new_few_shot_examples.extend(parent_strategy.few_shot_examples)
     
@@ -405,8 +407,13 @@ def propose_self(
             if q_type == weakest_category:
                 candidates.append(row)
         
-        # Take up to 2 candidates
+        # Prefer shorter examples and those that clearly show the weakest error type.
+        candidates.sort(key=lambda r: len((r.get("context") or "") + (r.get("question") or "")))
         selected_new_examples = candidates[:2]
+    
+    if not selected_new_examples and parent_strategy and parent_strategy.few_shot_examples:
+        logger.debug("No new few-shot examples selected; preserving parent few-shot examples.")
+        selected_new_examples = []
     
     # Step 7: Generate and validate few-shot examples
     for example_row in selected_new_examples:
