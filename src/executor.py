@@ -217,23 +217,12 @@ _SYSTEM_MESSAGE = (
     "Nhiệm vụ của bạn là viết chương trình dạng các hàm toán học để trả lời câu hỏi dựa trên văn bản và bảng số liệu được cung cấp."
 )
 
-_DSL_BLOCK = """QUY TẮC VIẾT CHƯƠNG TRÌNH:
-1. Trước hết, hãy trích xuất số liệu chính xác từ văn bản/bảng. Đừng tóm tắt hoặc viết lời giải, hãy chỉ lấy số và đơn vị đúng.
-2. Sau khi trích xuất số, chọn phép toán phù hợp và viết chương trình DSL.
-3. Mỗi bước là một hàm riêng biệt, phân cách bằng dấu phẩy.
-4. KHÔNG lồng hàm vào nhau (không dùng divide(table_average(...), ...)).
-5. Dùng #0, #1, #2... để tham chiếu kết quả của bước trước (bắt đầu từ #0).
-6. Tên cột/hàng trong table_xxx KHÔNG dùng dấu ngoặc kép.
-7. table_xxx chỉ nhận đúng 2 tham số: (tên_hàng, none).
-8. Số âm viết trực tiếp: add(-167.4, -53.3) — không dùng ngoặc thêm.
-9. CỰC KỲ QUAN TRỌNG VỀ TỶ LỆ PHẦN TRĂM: Kết quả đầu ra của chương trình PHẢI luôn ở dạng tỷ lệ thập phân (ví dụ: 0.05 thay vì 5%, hay 0.03124 thay vì 3.124%). Tuyệt đối KHÔNG nhân thêm 100 ở bước cuối cùng của chương trình (KHÔNG dùng multiply(#X, 100) cho các câu hỏi tính phần trăm).
-10. CỰC KỲ QUAN TRỌNG: Nếu cần một giá trị cụ thể từ bảng (ví dụ: doanh thu năm 2022), KHÔNG dùng hàm table_xxx. Hãy tự đọc bảng và viết TRỰC TIẾP con số đó vào hàm toán học.
-11. CỰC KỲ QUAN TRỌNG: Nếu câu hỏi yêu cầu tính chênh lệch hoặc so sánh đơn thuần mà không có từ 'phần trăm' hoặc '%', chỉ sử dụng duy nhất phép trừ (subtract) — KHÔNG tự động thêm bước chia (divide) để tính tỷ lệ.
-
-Ví dụ đúng:
-  subtract(108.50, 100), divide(#0, 100) (Trích xuất trực tiếp số 108.50 và 100 từ văn bản/bảng)
-  table_max(Lãi ròng, none), table_min(Lãi ròng, none), subtract(#0, #1) (Tính max/min trên toàn bộ hàng)
-  divide(115.18, 100), divide(113.68, 100), subtract(#0, 1), subtract(#1, 1), add(#2, #3), divide(#4, 2)
+_DSL_BLOCK = """CÚ PHÁP CHƯƠNG TRÌNH DSL:
+- Mỗi bước là một hàm riêng biệt, phân cách bằng dấu phẩy.
+- KHÔNG lồng hàm vào nhau (ví dụ: `divide(table_average(...), ...)` là không hợp lệ).
+- Dùng `#0`, `#1`, ... để tham chiếu kết quả của các bước trước.
+- Tên cột trong hàm `table_*` không dùng dấu ngoặc kép, và chỉ có 2 tham số (ví dụ: `table_sum(Lợi nhuận, none)`).
+- Số âm được viết trực tiếp, ví dụ: `add(-167.4, -53.3)`.
 """
 
 

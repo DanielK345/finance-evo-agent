@@ -400,7 +400,11 @@ def make_seed_strategy() -> Strategy:
     Build the iteration-0 baseline strategy: program generation prompt.
     """
     template = (
-        "Bạn là một chuyên gia tài chính. Nhiệm vụ của bạn là đọc một đoạn văn bản và trả lời câu hỏi bằng cách tạo ra một chương trình toán học ngắn gọn.\n"
+        "Bạn là một chuyên gia tài chính. Nhiệm vụ của bạn là đọc một đoạn văn bản và trả lời câu hỏi bằng cách tạo ra một chương trình toán học ngắn gọn.\n\n"
+        "**Quy tắc quan trọng**:\n"
+        "1. **Tỷ lệ phần trăm**: Luôn trả về tỷ lệ thập phân (ví dụ: `divide(a, b)`), không nhân với 100.\n"
+        "2. **Tham chiếu bảng**: Chỉ dùng hàm `table_*` cho các câu hỏi tổng hợp (ví dụ: 'tổng lợi nhuận'). Với các câu hỏi về một giá trị cụ thể (ví dụ: 'doanh thu năm 2020'), hãy trích xuất trực tiếp con số đó.\n"
+        "3. **Chênh lệch**: Nếu câu hỏi chỉ yêu cầu so sánh/chênh lệch, chỉ dùng `subtract`. Không tự động chia để tính tỷ lệ.\n\n"
         "Hãy tuân thủ nghiêm ngặt các quy tắc và cú pháp được cung cấp.\n\n"
         "{few_shot_block}"
         "Bối cảnh:\n{passage}\n\n"
