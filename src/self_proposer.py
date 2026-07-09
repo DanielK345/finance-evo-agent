@@ -384,76 +384,75 @@ def propose_self(
         )
         return new_strategy, 0
     
-    # Step 5: Identify weakest category from parent reflection
-    weakest_category = None
-    if parent_reflection and parent_reflection.accuracy_by_type:
-        weakest_category = min(parent_reflection.accuracy_by_type, key=parent_reflection.accuracy_by_type.get)
-        logger.debug(f"Weakest category: {weakest_category}")
-    
-    # Step 6: Select up to 2 matching training examples and generate CoT reasoning
-    new_few_shot_examples = []
-    
-    # Preserve parent few-shot examples as a stable anchor.
-    if parent_strategy and parent_strategy.few_shot_examples:
-        new_few_shot_examples.extend(parent_strategy.few_shot_examples)
-    
-    # Select up to 2 new examples from train_dataset matching weakest category
-    selected_new_examples = []
-    if train_dataset and weakest_category:
-        candidates = []
-        for row in train_dataset:
-            gold_program = row.get("answer", "")
-            q_type = classify_question_type(gold_program)
-            if q_type == weakest_category:
-                candidates.append(row)
-        
-        # Prefer shorter examples and those that clearly show the weakest error type.
-        candidates.sort(key=lambda r: len((r.get("context") or "") + (r.get("question") or "")))
-        selected_new_examples = candidates[:2]
-    
-    if not selected_new_examples and parent_strategy and parent_strategy.few_shot_examples:
-        logger.debug("No new few-shot examples selected; preserving parent few-shot examples.")
-        selected_new_examples = []
-    
-    # Step 7: Generate and validate few-shot examples
-    for example_row in selected_new_examples:
-        passage = example_row.get("context", "")
-        question = example_row.get("question", "")
-        program = example_row.get("answer", "")
-        
-        # Validate program
-        if not _is_valid_dsl_program(program):
-            logger.warning(f"Skipping invalid program: {program}")
-            continue
-        
-        category = classify_question_type(program)
-        
-        # Generate CoT reasoning
-        reasoning = generate_few_shot_reasoning(
-            passage=passage,
-            question=question,
-            program=program,
-            category=category,
-            model=model,
-            max_attempts=3
-        )
-        
-        # Add to few-shot examples
-        few_shot_ex = FewShotExample(
-            passage=passage,
-            question=question,
-            answer=program,
-            reasoning=reasoning
-        )
-        new_few_shot_examples.append(few_shot_ex)
-    
-    # Step 8: Build new Strategy from parsed schema
-    # Validate CoTFormat
+    # Step 5 & 6: Dynamically select and replace few-shot examples to avoid context bloat.
+    # The goal is a small, targeted set of examples: one stable anchor for a known
+    # weak point (addition) and one dynamic example for the current weakest category.
     cot_value = parsed_schema.cot_format.lower()
     if cot_value not in _VALID_COT:
         cot_value = "none"
     cot_format = CoTFormat(cot_value)
-    
+
+    new_few_shot_examples = []
+    weakest_category = None
+
+    # Get seed examples for stability anchors.
+    seed_strategy = history.strategies[0]
+    add_example = next((ex for ex in seed_strategy.few_shot_examples if "add(" in ex.answer), None)
+    multiply_example = next((ex for ex in seed_strategy.few_shot_examples if "multiply(" in ex.answer), None)
+
+    # Always include the 'addition' example as a stable anchor, as it's a common weak point.
+    if add_example:
+        new_few_shot_examples.append(add_example)
+
+    if parent_reflection and parent_reflection.accuracy_by_type:
+        valid_types = {k: v for k, v in parent_reflection.accuracy_by_type.items() if k != "other"}
+        if valid_types:
+            weakest_category = min(valid_types, key=valid_types.get)
+            logger.debug(f"Identified weakest category: {weakest_category}")
+
+    # Select one new example from train_dataset matching weakest category, if not 'addition'.
+    new_example_added = False
+    if train_dataset and weakest_category and weakest_category != "addition":
+        candidates = [
+            row for row in train_dataset
+            if classify_question_type(row.get("answer", "")) == weakest_category
+        ]
+        
+        if candidates:
+            # Prefer shorter examples for conciseness.
+            candidates.sort(key=lambda r: len(r.get("context", "") + r.get("question", "")))
+            
+            for example_row in candidates:
+                program = example_row.get("answer", "")
+                if not _is_valid_dsl_program(program):
+                    continue
+                
+                passage = example_row.get("context", "")
+                question = example_row.get("question", "")
+                
+                # Generate full CoT reasoning only if the proposed strategy uses it.
+                reasoning = (
+                    generate_few_shot_reasoning(
+                        passage=passage, question=question, program=program,
+                        category=weakest_category, model=model
+                    )
+                    if cot_format != CoTFormat.NONE
+                    else f"PROGRAM: {program}"
+                )
+                
+                few_shot_ex = FewShotExample(
+                    passage=passage, question=question, answer=program, reasoning=reasoning
+                )
+                new_few_shot_examples.append(few_shot_ex)
+                new_example_added = True
+                logger.info("Dynamically added new few-shot example for category: %s", weakest_category)
+                break  # Add only one new example.
+
+    # If no dynamic example was added and we have space, add another anchor for stability.
+    if not new_example_added and multiply_example and len(new_few_shot_examples) < 2:
+        new_few_shot_examples.append(multiply_example)
+
+    # Step 8: Build new Strategy from parsed schema
     prompt_template = _normalize_program_instruction(parsed_schema.instruction_phrasing, cot_format)
     new_strategy = Strategy(
         id=str(uuid.uuid4()),
