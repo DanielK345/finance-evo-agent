@@ -257,7 +257,7 @@ def run_evoagent(
             )
             strategy = None
             for attempt in range(3):
-                proposed, _ = propose_self(parent, history, model)
+                proposed, _ = propose_self(history, model, parent_strategy_id=parent.id)
                 if run_smoke_test(proposed, train_dataset, model):
                     strategy = proposed
                     logger.info("Proposed strategy passed smoke test (attempt %d/3).", attempt + 1)
