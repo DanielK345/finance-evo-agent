@@ -409,11 +409,13 @@ def propose_self(
     # Get seed examples for stability anchors.
     seed_strategy = history.strategies[0]
     add_example = next((ex for ex in seed_strategy.few_shot_examples if "add(" in ex.answer), None)
-    multiply_example = next((ex for ex in seed_strategy.few_shot_examples if "multiply(" in ex.answer), None)
+    table_op_example = next((ex for ex in seed_strategy.few_shot_examples if "table_" in ex.answer), None)
 
-    # Always include the 'addition' example as a stable anchor, as it's a common weak point.
+    # Always include 'addition' and 'table_op' examples as stable anchors.
     if add_example:
         new_few_shot_examples.append(add_example)
+    if table_op_example:
+        new_few_shot_examples.append(table_op_example)
 
     if parent_reflection and parent_reflection.accuracy_by_type:
         valid_types = {k: v for k, v in parent_reflection.accuracy_by_type.items() if k != "other"}
@@ -421,9 +423,10 @@ def propose_self(
             weakest_category = min(valid_types, key=valid_types.get)
             logger.debug(f"Identified weakest category: {weakest_category}")
 
-    # Select one new example from train_dataset matching weakest category, if not 'addition'.
+    # Select one new example from train_dataset matching weakest category, if not one of the anchors.
     new_example_added = False
-    if train_dataset and weakest_category and weakest_category != "addition":
+    anchor_types = {"addition", "table_op"}
+    if train_dataset and weakest_category and weakest_category not in anchor_types:
         candidates = [
             row for row in train_dataset
             if classify_question_type(row.get("answer", "")) == weakest_category
@@ -460,8 +463,6 @@ def propose_self(
                 break  # Add only one new example.
 
     # If no dynamic example was added and we have space, add another anchor for stability.
-    if not new_example_added and multiply_example and len(new_few_shot_examples) < 2:
-        new_few_shot_examples.append(multiply_example)
 
     # Step 8: Build new Strategy from parsed schema
     prompt_template = _normalize_program_instruction(parsed_schema.instruction_phrasing, cot_format)
