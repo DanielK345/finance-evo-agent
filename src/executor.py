@@ -16,6 +16,8 @@ from typing import Any, Optional
 
 from datasets import Dataset
 from tqdm import tqdm
+from pathlib import Path
+import json
 
 from src.model import QwenInference, extract_answer
 from src.strategy import CoTFormat, FewShotExample, Strategy
@@ -120,6 +122,45 @@ class TokenBudget:
             f"Token usage — Qwen: {self.qwen_total:,} (in={self.qwen_input:,}, "
             f"out={self.qwen_output:,}) | Meta-agent: {self.meta_total:,}"
         )
+
+
+# ------------------------------------------------------------------
+# Prediction cache (per-example)
+# ------------------------------------------------------------------
+
+
+class PredictionCache:
+    """Simple on-disk cache for per-strategy, per-question prediction records.
+
+    Stores a JSON mapping {"<strategy_id>::<question_id>": {...}} in a single
+    JSON file. Designed for local experiments to avoid re-running unchanged
+    strategy/example pairs.
+    """
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._data: dict[str, dict] = {}
+        if self.path.exists():
+            try:
+                self._data = json.loads(self.path.read_text(encoding="utf-8"))
+            except Exception:
+                self._data = {}
+
+    def _key(self, strategy_id: str, question_id: str) -> str:
+        return f"{strategy_id}::{question_id}"
+
+    def get(self, strategy_id: str, question_id: str) -> dict | None:
+        return self._data.get(self._key(strategy_id, question_id))
+
+    def set(self, strategy_id: str, question_id: str, record: dict) -> None:
+        self._data[self._key(strategy_id, question_id)] = record
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self._data, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            # Fail silently on write errors; caching is an optimization.
+            pass
+
 
 
 # ------------------------------------------------------------------
@@ -268,12 +309,13 @@ def build_prompt(
             f"{user_message}\n"
             f"Quy tắc đầu ra cho mô hình lập luận (CoT):\n"
             f"1. Hãy trình bày quá trình lập luận và suy nghĩ thật ngắn gọn bên trong cặp thẻ <think>...</think> (tối đa 200 từ, tập trung hoàn toàn vào công thức toán học và các bước tính toán, KHÔNG viết dông dài hay lặp lại câu hỏi).\n"
-            f"2. Ngay sau thẻ đóng </think>, hãy trả về một khối JSON duy nhất chứa câu trả lời với cấu trúc và 3 khóa chính xác như sau (không thêm bất kỳ văn bản nào bên ngoài khối JSON này):\n"
+            f"2. Ngay sau thẻ đóng </think>, hãy trả về một khối JSON duy nhất chứa câu trả lời với cấu trúc và 3 khóa chính xác như sau (KHÔNG thêm bất kỳ văn bản nào bên ngoài khối JSON này):\n"
             f"{{\n"
             f"  \"Reasoning\": \"Giải thích ngắn gọn bằng tiếng Việt (tối đa 2-3 câu) về cách tính toán\",\n"
             f"  \"Program syntax\": \"Chương trình toán học dạng phẳng viết theo DSL (ví dụ: subtract(7.758, 7.523), divide(#0, 7.523))\",\n"
             f"  \"Numerical result\": \"Kết quả số học tính toán cuối cùng ở dạng số hoặc tỷ lệ thập phân (ví dụ: 0.03124)\"\n"
             f"}}\n"
+            f"3. Trường \"Program syntax\" phải chứa đúng chương trình DSL, KHÔNG dùng markdown, dấu ngoặc kép, hoặc giải thích bổ sung.\n"
             f"Chú ý: KHÔNG đặt khối JSON bên trong bất kỳ thẻ block code markdown nào khác, chỉ trả về khối JSON trần ngay sau </think>."
         )
     else:
@@ -296,6 +338,7 @@ def evaluate(
     split: str,
     dataset: Dataset,
     model: QwenInference,
+    cache: PredictionCache | None = None,
 ) -> EvalResult:
     """
     Evaluate a strategy on a HuggingFace Dataset split.
@@ -322,11 +365,11 @@ def evaluate(
     prompts: list[str] = []
     enable_thinking = strategy.cot_format != CoTFormat.NONE
 
-    #Parse each row in dataset (using _parse_row) to get context/questions.
+    # Parse rows and build prompts (we keep eval_items in order so results
+    # can be rehydrated from cache in the original order).
     for idx, row in enumerate(tqdm(dataset, desc=f"Building {split} prompts")):
         question_id = str(row.get("id", idx))
         for passage, question, gold, q_type, table, exe_ans in _parse_row(row, idx):
-            #Build prompts
             user_message = build_prompt(strategy, passage, question)
             prompt = model.format_prompt(
                 system_message=_SYSTEM_MESSAGE,
@@ -336,7 +379,7 @@ def evaluate(
             prompts.append(prompt)
             eval_items.append((question_id, passage, question, gold, q_type, table, exe_ans))
 
-    #Batch inference
+    # Run batched inference for all prompts (we will merge with cache entries below).
     generations = model.generate_batch(prompts, cot_format=enable_thinking) if prompts else []
 
     per_question: list[QuestionResult] = []
@@ -346,9 +389,48 @@ def evaluate(
     correct_by_type: dict[str, int] = {}
     count_by_type: dict[str, int] = {}
 
-    #Compare each prediction to gold program
-    for item, generation in zip(eval_items, generations):
+    # Build cache lookup for this strategy
+    cached_map: dict[str, dict] = {}
+    if cache is not None:
+        for item in eval_items:
+            qid = item[0]
+            cached = cache.get(strategy.id, qid)
+            if cached is not None:
+                cached_map[qid] = cached
+
+    gen_iter = iter(generations)
+    for item in eval_items:
         question_id, passage, question, gold, q_type, table, exe_ans = item
+
+        if question_id in cached_map:
+            c = cached_map[question_id]
+            total_input_tokens += c.get("input_tokens", 0)
+            total_output_tokens += c.get("output_tokens", 0)
+            count_by_type[q_type] = count_by_type.get(q_type, 0) + 1
+            if c.get("is_correct"):
+                total_correct += 1
+                correct_by_type[q_type] = correct_by_type.get(q_type, 0) + 1
+
+            per_question.append(
+                QuestionResult(
+                    question_id=c.get("question_id", question_id),
+                    passage=c.get("passage", passage),
+                    question=c.get("question", question),
+                    gold_answer=c.get("gold_answer", gold),
+                    predicted_answer=c.get("predicted_answer"),
+                    is_correct=c.get("is_correct", False),
+                    raw_output=c.get("raw_output", ""),
+                    question_type=q_type,
+                    input_tokens=c.get("input_tokens", 0),
+                    output_tokens=c.get("output_tokens", 0),
+                    gold_val=c.get("gold_val"),
+                    predicted_val=c.get("predicted_val"),
+                )
+            )
+            continue
+
+        # Not cached: consume a generation and evaluate it
+        generation = next(gen_iter)
         predicted = generation.predicted_answer or extract_answer(generation.raw_output)
 
         total_input_tokens += generation.input_tokens
@@ -364,7 +446,6 @@ def evaluate(
             except (TypeError, ValueError):
                 gold_val = None
 
-        #Fallback if exe_ans is None
         if gold_val is None:
             try:
                 gold_val = evaluate_program(gold, table)
@@ -388,22 +469,37 @@ def evaluate(
             total_correct += 1
             correct_by_type[q_type] = correct_by_type.get(q_type, 0) + 1
 
-        per_question.append(
-            QuestionResult(
-                question_id=question_id,
-                passage=passage,
-                question=question,
-                gold_answer=gold,
-                predicted_answer=predicted,
-                is_correct=is_correct,
-                raw_output=generation.raw_output,
-                question_type=q_type,
-                input_tokens=generation.input_tokens,
-                output_tokens=generation.output_tokens,
-                gold_val=gold_val,
-                predicted_val=predicted_val,
-            )
+        qr = QuestionResult(
+            question_id=question_id,
+            passage=passage,
+            question=question,
+            gold_answer=gold,
+            predicted_answer=predicted,
+            is_correct=is_correct,
+            raw_output=generation.raw_output,
+            question_type=q_type,
+            input_tokens=generation.input_tokens,
+            output_tokens=generation.output_tokens,
+            gold_val=gold_val,
+            predicted_val=predicted_val,
         )
+
+        per_question.append(qr)
+
+        if cache is not None:
+            cache.set(strategy.id, question_id, {
+                "question_id": qr.question_id,
+                "passage": qr.passage,
+                "question": qr.question,
+                "gold_answer": qr.gold_answer,
+                "predicted_answer": qr.predicted_answer,
+                "is_correct": qr.is_correct,
+                "raw_output": qr.raw_output,
+                "input_tokens": qr.input_tokens,
+                "output_tokens": qr.output_tokens,
+                "gold_val": qr.gold_val,
+                "predicted_val": qr.predicted_val,
+            })
 
     accuracy_by_type = {
         q_type: correct_by_type.get(q_type, 0) / count

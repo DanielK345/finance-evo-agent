@@ -401,17 +401,17 @@ def make_seed_strategy() -> Strategy:
     """
     template = (
         "Bạn hãy đóng vai trò là một chuyên gia phân tích tài chính. "
-        "Khi trả lời, chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
-        "KHÔNG thêm giải thích, bình luận, hoặc định dạng markdown.\n\n"
+        "Hãy suy nghĩ ngắn gọn bên trong thẻ <think>...</think>, rồi ngay sau đó trả về một khối JSON duy nhất với trường \"Program syntax\" chứa chương trình DSL. "
+        "KHÔNG thêm văn bản nào khác ngoài khối JSON này.\n\n"
         "{few_shot_block}"
         "Bối cảnh:\n{passage}\n\n"
         "Câu hỏi: {question}"
     )
     ex1 = FewShotExample(
-        passage="kqkd năm 2020:doanh thu và lợi nhuận sau thuế (lnst) lần lượt đạt 11.228 tỷ đồng (-40% yoy) và 74 tỷ đồng (-82% yoy), theo đó chúng tôi ước tính eps là 290đồng/cổ phiếu (-83% yoy). cho năm 2021: chúng tôi dự phóng doanh thu, lnst và eps lần lượt là 11.565 tỷ đồng (+3% yoy), 85 tỷ đồng (+13,5% yoy) và 330 đồng/cổ phiếu (+13,5% yoy).",
+        passage="kqkd năm 2020:doanh thu và lợi nhuận sau thuế (lnst) lần lượt đạt 11.228 tỷ đồng (-40% yoy) và 74 tỷ đồng (-82% yoy), theo đó chúng tôi ước tính eps là 290đồng/cổ phiếu (-83% yoy). cho năm 2021: chúng tôi dự phóng doanh thu, lnst và eps lần lượt là 11.565 tỷ đồng (+3% yoy), 85 tỷ đồng (+13,5% yoy) và 330 đồng/cổphiếu (+13,5% yoy).",
         question="Hãy tính doanh thu dự phóng cho năm 2021 dựa trên số liệu doanh thu năm 2020.",
         answer="multiply(11228, 1.03)",
-        reasoning="Doanh thu năm 2020 là 11.228 tỷ đồng và doanh thu năm 2021 dự phóng tăng trưởng 3% so với năm 2020. Do đó, doanh thu dự phóng 2021 = 11228 * (1 + 0.03) = 11228 * 1.03."
+        reasoning="<think>Doanh thu 2020 là 11.228 tỷ đồng và doanh thu 2021 dự phóng tăng 3% so với 2020.</think>\n{\n  \"Reasoning\": \"Dựa trên doanh thu 2020 và tỷ lệ tăng 3%.\",\n  \"Program syntax\": \"multiply(11228, 1.03)\",\n  \"Numerical result\": \"115.744\"\n}"
     )
     ex2 = FewShotExample(
         passage="tỷ suất cổ tức của ht1 năm 2022 và năm 2023 dự phóng lần lượt ở mức 3.6% và 7.1%, tương ứng với cổ tức tiền mặt năm 2022 & 2023 lần lượt là vnd 600 đồng/cp và vnd1,200 đồng/cp.",
@@ -422,7 +422,7 @@ def make_seed_strategy() -> Strategy:
     return Strategy(
         id=str(uuid.uuid4()),
         prompt_template=template,
-        cot_format=CoTFormat.NONE,
+        cot_format=CoTFormat.STEPBYSTEP,
         few_shot_examples=[ex1, ex2],
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),

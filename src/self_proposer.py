@@ -183,16 +183,23 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
     return "\n".join(lines)
 
 
-def _normalize_direct_program_instruction(instruction: str) -> str:
-    anchor = (
-        "Bạn là trợ lý AI chuyên giải toán tài chính tiếng Việt. "
-        "Khi trả lời, chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
-        "KHÔNG thêm giải thích, bình luận, hay văn bản nào khác."
-    )
+def _normalize_program_instruction(instruction: str, cot_format: CoTFormat) -> str:
     instruction = instruction.strip()
+    if cot_format == CoTFormat.NONE:
+        anchor = (
+            "Bạn là trợ lý AI chuyên giải toán tài chính tiếng Việt. "
+            "Khi trả lời, chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+            "KHÔNG thêm giải thích, bình luận, hay văn bản nào khác."
+        )
+    else:
+        anchor = (
+            "Bạn là trợ lý AI chuyên giải toán tài chính tiếng Việt. "
+            "Hãy suy nghĩ ngắn gọn bên trong thẻ <think>...</think>, rồi ngay sau đó trả về một khối JSON duy nhất với trường \"Program syntax\" chứa chương trình DSL. "
+            "KHÔNG thêm văn bản nào khác ngoài khối JSON này."
+        )
     if not instruction:
         return anchor
-    if "program:" not in instruction.lower():
+    if anchor not in instruction:
         return f"{anchor}\n\n{instruction}"
     return instruction
 
@@ -440,7 +447,7 @@ def propose_self(
         cot_value = "none"
     cot_format = CoTFormat(cot_value)
     
-    prompt_template = _normalize_direct_program_instruction(parsed_schema.instruction_phrasing) if cot_format == CoTFormat.NONE else parsed_schema.instruction_phrasing.strip()
+    prompt_template = _normalize_program_instruction(parsed_schema.instruction_phrasing, cot_format)
     new_strategy = Strategy(
         id=str(uuid.uuid4()),
         prompt_template=prompt_template,
