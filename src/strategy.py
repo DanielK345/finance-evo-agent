@@ -418,11 +418,17 @@ def make_seed_strategy() -> Strategy:
         answer="add(600, 1200)",
         reasoning="PROGRAM: add(600, 1200)",
     )
+    ex3 = FewShotExample(
+        passage="Bảng tóm tắt kết quả kinh doanh:\n| | 2020 | 2021 | 2022 |\n|---|---|---|---|\n| Doanh thu | 1,155 | 1,234 | 1,567 |\n| Lợi nhuận | 155 | 182 | 210 |",
+        question="Tổng lợi nhuận từ năm 2020 đến 2022 là bao nhiêu?",
+        answer="table_sum(Lợi nhuận, none)",
+        reasoning="PROGRAM: table_sum(Lợi nhuận, none)",
+    )
     return Strategy(
         id=str(uuid.uuid4()),
         prompt_template=template,
         cot_format=CoTFormat.NONE,
-        few_shot_examples=[ex1, ex2],
+        few_shot_examples=[ex1, ex2, ex3],
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),
     )
