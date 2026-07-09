@@ -280,7 +280,7 @@ def get_proof():
     
     print("Downloading evolution results from Modal volume...")
     try:
-        subprocess.run(["modal", "volume", "get", "evoagent-runs", "exp_self", "./runs"], check=True)
+        subprocess.run(["modal", "volume", "get", "evoagent-runs", "exp_self", "./runs", "--force"], check=True)
     except Exception as e:
         print(f"Error executing 'modal volume get': {e}")
         print("Please ensure modal CLI is authenticated and correct volume name is used.")
@@ -374,7 +374,7 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
     # Download CSV file
     print(f"Downloading submission CSV: {volume_rel_path} -> {local_output_path}")
     try:
-        subprocess.run(["modal", "volume", "get", "evoagent-runs", volume_rel_path, str(temp_dir)], check=True)
+        subprocess.run(["modal", "volume", "get", "evoagent-runs", volume_rel_path, str(temp_dir), "--force"], check=True)
         downloaded_file = temp_dir / Path(volume_rel_path).name
         if downloaded_file.exists():
             if local_output_path.exists():
@@ -398,7 +398,7 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
     local_debug_path = local_dir / f"{local_output_path.stem}_details.json"
     print(f"Downloading debug details JSON: {volume_debug_rel_path} -> {local_debug_path}")
     try:
-        subprocess.run(["modal", "volume", "get", "evoagent-runs", volume_debug_rel_path, str(temp_dir)], check=True)
+        subprocess.run(["modal", "volume", "get", "evoagent-runs", volume_debug_rel_path, str(temp_dir), "--force"], check=True)
         downloaded_debug = temp_dir / Path(volume_debug_rel_path).name
         if downloaded_debug.exists():
             if local_debug_path.exists():
