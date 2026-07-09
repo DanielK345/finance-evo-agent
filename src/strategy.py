@@ -424,11 +424,17 @@ def make_seed_strategy() -> Strategy:
         answer="table_sum(Lợi nhuận, none)",
         reasoning="PROGRAM: table_sum(Lợi nhuận, none)",
     )
+    ex4 = FewShotExample(
+        passage="Báo cáo tài chính cho thấy tổng tài sản của công ty là 10.000 tỷ đồng và tổng nợ phải trả là 4.000 tỷ đồng.",
+        question="Tính vốn chủ sở hữu của công ty.",
+        answer="subtract(10000, 4000)",
+        reasoning="PROGRAM: subtract(10000, 4000)",
+    )
     return Strategy(
         id=str(uuid.uuid4()),
         prompt_template=template,
         cot_format=CoTFormat.NONE,
-        few_shot_examples=[ex1, ex2, ex3],
+        few_shot_examples=[ex1, ex2, ex3, ex4],
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),
     )

@@ -218,8 +218,8 @@ _SYSTEM_MESSAGE = (
 )
 
 _DSL_BLOCK = """QUY TẮC VIẾT CHƯƠNG TRÌNH:
-1. Trước hết, hãy trích xuất số liệu chính xác từ văn bản/bảng. Đừng tóm tắt hoặc viết lời giải, hãy chỉ lấy số và đơn vị đúng.
-2. Sau khi trích xuất số, chọn phép toán phù hợp và viết chương trình DSL.
+1. ĐỌC KỸ CÂU HỎI để xác định các số liệu cần thiết. Chú ý kỹ đến ngữ cảnh (năm, đơn vị, đối tượng) của từng con số trong văn bản/bảng để trích xuất cho chính xác.
+2. Sau khi đã có đủ số liệu, chọn phép toán phù hợp và xây dựng chương trình DSL.
 3. Mỗi bước là một hàm riêng biệt, phân cách bằng dấu phẩy.
 4. KHÔNG lồng hàm vào nhau (không dùng divide(table_average(...), ...)).
 5. Dùng #0, #1, #2... để tham chiếu kết quả của bước trước (bắt đầu từ #0).
