@@ -400,29 +400,44 @@ def make_seed_strategy() -> Strategy:
     Build the iteration-0 baseline strategy: program generation prompt.
     """
     template = (
-        "Bạn hãy đóng vai trò là một chuyên gia phân tích tài chính. "
-        "Hãy suy nghĩ ngắn gọn bên trong thẻ <think>...</think>, rồi ngay sau đó trả về một khối JSON duy nhất với trường \"Program syntax\" chứa chương trình DSL. "
-        "KHÔNG thêm văn bản nào khác ngoài khối JSON này.\n\n"
+        "Bạn là một chuyên gia tài chính. Nhiệm vụ của bạn là đọc một đoạn văn bản và trả lời câu hỏi bằng cách tạo ra một chương trình toán học ngắn gọn.\n\n"
+        "**Định dạng đầu ra**\n"
+        "Chỉ trả về chương trình, theo sau nhãn `PROGRAM:`. KHÔNG thêm giải thích hay định dạng nào khác.\n\n"
+        "**Cú pháp chương trình DSL**\n"
+        "Chương trình là một chuỗi các bước được phân tách bằng dấu phẩy.\n"
+        "Sử dụng `#0`, `#1`,... để tham chiếu kết quả của các bước trước đó.\n\n"
+        "*   `add(a, b)`: Cộng hai số.\n"
+        "*   `subtract(a, b)`: Trừ hai số.\n"
+        "*   `multiply(a, b)`: Nhân hai số.\n"
+        "*   `divide(a, b)`: Chia hai số.\n"
+        "*   `table_max(cột, điều kiện)`: Lấy giá trị lớn nhất từ một cột của bảng.\n"
+        "*   `table_min(cột, điều kiện)`: Lấy giá trị nhỏ nhất từ một cột của bảng.\n"
+        "*   `table_sum(cột, điều kiện)`: Tính tổng các giá trị trong một cột của bảng.\n"
+        "*   `table_average(cột, điều kiện)`: Tính trung bình các giá trị trong một cột của bảng.\n\n"
+        "**Quy tắc quan trọng**\n"
+        "1.  **Tỷ lệ phần trăm**: Luôn trả về tỷ lệ thập phân (ví dụ: chia cho 100), không nhân với 100.\n"
+        "2.  **Tham chiếu bảng**: Khi câu hỏi đề cập đến một giá trị cụ thể (ví dụ: 'doanh thu năm 2020'), hãy trích xuất trực tiếp con số đó từ văn bản. Chỉ sử dụng các hàm `table_*` cho các câu hỏi tổng hợp (ví dụ: 'tổng doanh thu', 'lợi nhuận trung bình').\n"
+        "3.  **Chỉ sử dụng DSL**: Không sử dụng các phép toán thuần túy như `+`, `-`, `*`, `/`.\n\n"
         "{few_shot_block}"
         "Bối cảnh:\n{passage}\n\n"
         "Câu hỏi: {question}"
     )
     ex1 = FewShotExample(
-        passage="kqkd năm 2020:doanh thu và lợi nhuận sau thuế (lnst) lần lượt đạt 11.228 tỷ đồng (-40% yoy) và 74 tỷ đồng (-82% yoy), theo đó chúng tôi ước tính eps là 290đồng/cổ phiếu (-83% yoy). cho năm 2021: chúng tôi dự phóng doanh thu, lnst và eps lần lượt là 11.565 tỷ đồng (+3% yoy), 85 tỷ đồng (+13,5% yoy) và 330 đồng/cổphiếu (+13,5% yoy).",
-        question="Hãy tính doanh thu dự phóng cho năm 2021 dựa trên số liệu doanh thu năm 2020.",
+        passage="Năm 2020, doanh thu đạt 11.228 tỷ đồng. Cho năm 2021, chúng tôi dự phóng doanh thu là 11.565 tỷ đồng, tăng 3% so với cùng kỳ năm trước.",
+        question="Tính doanh thu dự phóng cho năm 2021 dựa trên doanh thu năm 2020 và tỷ lệ tăng trưởng.",
         answer="multiply(11228, 1.03)",
-        reasoning="<think>Doanh thu 2020 là 11.228 tỷ đồng và doanh thu 2021 dự phóng tăng 3% so với 2020.</think>\n{\n  \"Reasoning\": \"Dựa trên doanh thu 2020 và tỷ lệ tăng 3%.\",\n  \"Program syntax\": \"multiply(11228, 1.03)\",\n  \"Numerical result\": \"115.744\"\n}"
+        reasoning="PROGRAM: multiply(11228, 1.03)",
     )
     ex2 = FewShotExample(
-        passage="tỷ suất cổ tức của ht1 năm 2022 và năm 2023 dự phóng lần lượt ở mức 3.6% và 7.1%, tương ứng với cổ tức tiền mặt năm 2022 & 2023 lần lượt là vnd 600 đồng/cp và vnd1,200 đồng/cp.",
-        question="Tổng cổ tức tiền mặt trên mỗi cổ phiếu cho năm 2022 và 2023 là bao nhiêu (VND)?",
+        passage="Cổ tức tiền mặt năm 2022 là 600 đồng/cp và năm 2023 là 1.200 đồng/cp.",
+        question="Tổng cổ tức tiền mặt trên mỗi cổ phiếu cho năm 2022 và 2023 là bao nhiêu?",
         answer="add(600, 1200)",
-        reasoning="Cổ tức tiền mặt dự phóng năm 2022 là 600 đồng/cp và năm 2023 là 1.200 đồng/cp. Tổng cổ tức 2 năm = 600 + 1200."
+        reasoning="PROGRAM: add(600, 1200)",
     )
     return Strategy(
         id=str(uuid.uuid4()),
         prompt_template=template,
-        cot_format=CoTFormat.STEPBYSTEP,
+        cot_format=CoTFormat.NONE,
         few_shot_examples=[ex1, ex2],
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),
