@@ -430,8 +430,9 @@ def extract_answer(text: str) -> Optional[str]:
         # Clean markdown backticks if any
         prog_text = re.sub(r"^`+", "", prog_text)
         prog_text = re.sub(r"`+$", "", prog_text).strip()
-        if prog_text:
+        if prog_text and prog_text.lower() != "invalid":
             return clean_and_fix_program(prog_text)
+        return None
 
     # If there's an explicit label like "Chương trình: X" or "**Answer:**\n X",
     # extract only what comes after it. This handles Thinking Process blocks that

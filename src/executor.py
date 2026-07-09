@@ -204,11 +204,11 @@ _COT_INSTRUCTIONS: dict[CoTFormat, str] = {
     CoTFormat.NONE: "",
     CoTFormat.STEPBYSTEP: (
         "Hãy suy nghĩ từng bước trước khi đưa ra đáp án. "
-        "Cuối cùng, viết chương trình dưới dạng 'Chương trình: <chương_trình>'."
+        "Cuối cùng, viết chương trình dưới dạng 'Chương trình: <program>'."
     ),
     CoTFormat.CHAIN: (
         "Hãy lập luận theo chuỗi suy nghĩ (chain-of-thought) để giải thích cách giải. "
-        "Kết thúc bằng 'Chương trình: <chương_trình>'."
+        "Kết thúc bằng 'Chương trình: <program>'."
     ),
 }
 
