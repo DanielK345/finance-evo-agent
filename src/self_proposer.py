@@ -180,6 +180,10 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
                     lines.append(
                         "\nCHÚ Ý ĐẶC BIỆT: Loại câu hỏi yếu nhất là `table_op`. Tập trung giả thuyết và chiến lược mới vào việc sửa lỗi đọc bảng và sử dụng hàm `table_*`."
                     )
+                elif weakest_category == 'division':
+                    lines.append(
+                        "\nCHÚ Ý ĐẶC BIỆT: Loại câu hỏi yếu nhất là `division`. Các lỗi này thường liên quan đến tính toán tỷ lệ/phần trăm. Hãy đảm bảo giả thuyết và chiến lược mới tập trung vào quy tắc xuất kết quả dưới dạng số thập phân (ví dụ: 0.85) và tuyệt đối không nhân với 100."
+                    )
 
     next_iter = len(history.strategies)
     lines.append(f"\n=== Nhiệm vụ ===")
