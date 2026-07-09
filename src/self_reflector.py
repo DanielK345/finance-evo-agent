@@ -147,11 +147,12 @@ def reflect_self(
     
     # Step 2: First-pass free-form analysis with thinking enabled
     logger.debug("Calling reflect first-pass analysis...")
-    first_pass_response = model.generate_text(
+    first_pass_prompt = model.format_prompt(
         system_message=_SYSTEM_REFLECT,
         user_message=reflect_message,
-        enable_thinking=True
+        enable_thinking=True,
     )
+    first_pass_response = model.generate_text(first_pass_prompt, max_new_tokens=512, temperature=0.0)
     
     # Estimate token usage for first pass
     total_meta_tokens += model.count_tokens(_SYSTEM_REFLECT)
@@ -173,11 +174,16 @@ def reflect_self(
     for attempt in range(max_retries):
         try:
             logger.debug(f"Coercion attempt {attempt + 1}/{max_retries}...")
-            json_response = model.generate_text(
+            coercion_prompt = model.format_prompt(
                 system_message=_SYSTEM_REFLECT,
                 user_message=json_coercion_prompt,
                 enable_thinking=False,
-                guided_json=ReflectionSchema.model_json_schema()
+            )
+            json_response = model.generate_text(
+                coercion_prompt,
+                max_new_tokens=512,
+                temperature=0.0,
+                guided_json=ReflectionSchema.model_json_schema(),
             )
             
             # Estimate token usage for coercion pass

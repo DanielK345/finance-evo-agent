@@ -183,6 +183,20 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
     return "\n".join(lines)
 
 
+def _normalize_direct_program_instruction(instruction: str) -> str:
+    anchor = (
+        "Bạn là trợ lý AI chuyên giải toán tài chính tiếng Việt. "
+        "Khi trả lời, chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+        "KHÔNG thêm giải thích, bình luận, hay văn bản nào khác."
+    )
+    instruction = instruction.strip()
+    if not instruction:
+        return anchor
+    if "program:" not in instruction.lower():
+        return f"{anchor}\n\n{instruction}"
+    return instruction
+
+
 def generate_few_shot_reasoning(
     passage: str,
     question: str,
@@ -426,9 +440,10 @@ def propose_self(
         cot_value = "none"
     cot_format = CoTFormat(cot_value)
     
+    prompt_template = _normalize_direct_program_instruction(parsed_schema.instruction_phrasing) if cot_format == CoTFormat.NONE else parsed_schema.instruction_phrasing.strip()
     new_strategy = Strategy(
         id=str(uuid.uuid4()),
-        prompt_template=parsed_schema.instruction_phrasing,
+        prompt_template=prompt_template,
         cot_format=cot_format,
         few_shot_examples=new_few_shot_examples,
         retrieval_config=RetrievalConfig(enabled=False),

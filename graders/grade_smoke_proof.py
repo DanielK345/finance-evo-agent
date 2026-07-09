@@ -3,7 +3,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from graders.messages import print_stage_message
+from messages import print_stage_message
 
 
 class TestModalSmokeProof(unittest.TestCase):

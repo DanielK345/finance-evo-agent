@@ -279,7 +279,8 @@ def build_prompt(
     else:
         user_message = (
             f"{user_message}\n"
-            f"Chỉ trả về chương trình duy nhất trên một dòng bắt đầu bằng `PROGRAM:` và không thêm bất kỳ từ ngữ nào khác.\n"
+            f"Chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+            f"KHÔNG thêm giải thích, bình luận, thẻ code markdown, hay bất kỳ văn bản nào khác.\n"
             f"Ví dụ: PROGRAM: subtract(108.50, 100), divide(#0, 100)"
         )
 

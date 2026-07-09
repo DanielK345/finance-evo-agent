@@ -401,7 +401,8 @@ def make_seed_strategy() -> Strategy:
     """
     template = (
         "Bạn hãy đóng vai trò là một chuyên gia phân tích tài chính. "
-        "Nhiệm vụ của bạn là giải bài toán tài chính sau đây bằng cách lập chương trình (hàm toán học).\n\n"
+        "Khi trả lời, chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+        "KHÔNG thêm giải thích, bình luận, hoặc định dạng markdown.\n\n"
         "{few_shot_block}"
         "Bối cảnh:\n{passage}\n\n"
         "Câu hỏi: {question}"

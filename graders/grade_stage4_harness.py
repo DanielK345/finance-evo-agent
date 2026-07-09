@@ -9,7 +9,8 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).parent.parent.resolve()))
 
 try:
-    from graders.messages import print_stage_message
+    #from graders.messages import print_stage_message
+    from messages import print_stage_message
     from src.executor import EvalResult, QuestionResult
     from src.strategy import Strategy, CoTFormat, RetrievalConfig, StrategyMetadata, Reflection, StrategyHistory
     from src.harness import select_parent_strategy, run_evoagent
