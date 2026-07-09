@@ -402,7 +402,7 @@ def evaluate(
                 cached_map[qid] = cached
 
     gen_iter = iter(generations)
-    for item in eval_items:
+    for i, item in enumerate(eval_items):
         question_id, passage, question, gold, q_type, table, exe_ans = item
 
         if question_id in cached_map:
@@ -506,6 +506,12 @@ def evaluate(
                 "gold_val": qr.gold_val,
                 "predicted_val": qr.predicted_val,
             })
+
+        if (i + 1) % 20 == 0 and (i + 1) < len(eval_items):
+            running_accuracy = total_correct / (i + 1)
+            logger.info(
+                f"  ... interim accuracy on {split} after {i+1}/{len(eval_items)}: {running_accuracy:.3f}"
+            )
 
     accuracy_by_type = {
         q_type: correct_by_type.get(q_type, 0) / count
