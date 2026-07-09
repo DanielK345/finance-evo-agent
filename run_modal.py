@@ -239,18 +239,24 @@ def run_smoke():
 
 @app.local_entrypoint()
 def main():
-    """Run the full evolution loop as a detached job."""
+    """Run the full evolution loop and wait for completion."""
     print("Starting evolution run on Modal...")
-    call = run.spawn()
-    print(f"Spawned main evolution run. View progress at: https://modal.com/logs/{call.object_id}")
+    try:
+        run.remote()
+        print("Evolution run completed successfully!")
+    except Exception as e:
+        print(f"Error during evolution run: {e}")
+        import traceback
+        traceback.print_exc()
+        raise
 
 
 @app.local_entrypoint()
 def test():
-    """Run a quick test on Modal as a detached job."""
+    """Run a quick test on Modal."""
     print("Starting test run on Modal...")
-    call = run_test.spawn()
-    print(f"Spawned test run. View progress at: https://modal.com/logs/{call.object_id}")
+    run_test.remote()
+    print("Test run completed!")
 
 
 @app.local_entrypoint()
