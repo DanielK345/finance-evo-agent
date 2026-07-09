@@ -399,10 +399,9 @@ def propose_self(
     # Step 5 & 6: Dynamically select and replace few-shot examples to avoid context bloat.
     # The goal is a small, targeted set of examples: one stable anchor for a known
     # weak point (addition) and one dynamic example for the current weakest category.
-    cot_value = parsed_schema.cot_format.lower()
-    if cot_value not in _VALID_COT:
-        cot_value = "none"
-    cot_format = CoTFormat(cot_value)
+
+    # Inherit CoT format from parent to prevent unstable format switching.
+    cot_format = parent_strategy.cot_format if parent_strategy else CoTFormat.NONE
 
     new_few_shot_examples = []
     weakest_category = None
