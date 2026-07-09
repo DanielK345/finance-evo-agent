@@ -173,6 +173,14 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
             lines.append(f"Giả thuyết từ chiến lược gốc: {parent_reflection.hypothesis}")
             lines.append(f"Tóm tắt hiệu suất: {parent_reflection.summary}")
 
+            # Add a special note if table_op is the weakest category
+            if parent_reflection.accuracy_by_type:
+                weakest_category = min(parent_reflection.accuracy_by_type, key=parent_reflection.accuracy_by_type.get)
+                if weakest_category == 'table_op':
+                    lines.append(
+                        "\nCHÚ Ý ĐẶC BIỆT: Loại câu hỏi yếu nhất là `table_op`. Tập trung giả thuyết và chiến lược mới vào việc sửa lỗi đọc bảng và sử dụng hàm `table_*`."
+                    )
+
     next_iter = len(history.strategies)
     lines.append(f"\n=== Nhiệm vụ ===")
     lines.append(
