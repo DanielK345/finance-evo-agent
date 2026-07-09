@@ -321,7 +321,7 @@ def run_evoagent(
         # 5. Reflect on errors (except last iteration)
         if iteration < T - 1:
             logger.info("Reflecting on errors...")
-            reflection, _ = reflect_self(strategy, dev_result, history, model, progressive_reflections)
+            reflection, _ = reflect_self(strategy, dev_result, model, progressive_reflections)
             history.reflections[-1] = reflection  # Update the last slot
             
             # Write reflection record to history.jsonl
