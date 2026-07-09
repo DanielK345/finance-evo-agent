@@ -127,6 +127,8 @@ class QwenInference:
         if self._llm is None:
             raise RuntimeError("Call load() before generate_batch().")
 
+        # Choose deterministic, lower-cost decoding settings for direct (non-CoT)
+        # generation to improve extraction reliability and reduce truncation.
         if self.temperature > 0.0:
             if cot_format:
                 # Thinking mode for precise coding tasks (e.g. CoT Program Generation)
@@ -149,8 +151,15 @@ class QwenInference:
             m_p = 0.0
             p_p = 0.0
 
+        # Enforce conservative token cap for direct strategies (non-CoT).
+        # Keep larger budgets when CoT is enabled.
+        if cot_format:
+            call_max_new_tokens = self.max_new_tokens
+        else:
+            call_max_new_tokens = min(self.max_new_tokens, 256)
+
         sampling_params = {
-            "max_new_tokens": self.max_new_tokens,
+            "max_new_tokens": call_max_new_tokens,
             "temperature": temp,
             "top_p": t_p,
             "top_k": t_k,
