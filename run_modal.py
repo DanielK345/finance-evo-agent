@@ -242,7 +242,7 @@ def main():
     """Run the full evolution loop as a detached job."""
     print("Starting evolution run on Modal...")
     call = run.spawn()
-    print(f"Spawned main evolution run. View progress at: https://modal.com/apps/{call.app_id}")
+    print(f"Spawned main evolution run. View progress at: https://modal.com/logs/{call.object_id}")
 
 
 @app.local_entrypoint()
@@ -250,7 +250,7 @@ def test():
     """Run a quick test on Modal as a detached job."""
     print("Starting test run on Modal...")
     call = run_test.spawn()
-    print(f"Spawned test run. View progress at: https://modal.com/apps/{call.app_id}")
+    print(f"Spawned test run. View progress at: https://modal.com/logs/{call.object_id}")
 
 
 @app.local_entrypoint()
