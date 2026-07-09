@@ -202,6 +202,52 @@ class QwenInference:
 
         return results
 
+    def repair_program(self, program: str) -> str:
+        """
+        Validate and optionally repair a generated DSL program if it's invalid.
+        """
+        from src.self_proposer import _is_valid_dsl_program
+
+        if not program or _is_valid_dsl_program(program):
+            return program
+
+        logger.debug("Attempting to repair invalid program: %s", program)
+        repair_rules = (
+            "1. Each step is a separate function call, separated by commas.\n"
+            "2. DO NOT nest function calls (e.g., `divide(table_average(...), ...)` is invalid).\n"
+            "3. Use `#0`, `#1`, ... to reference results of previous steps.\n"
+            "4. For percentage questions, the final result must be a decimal ratio (e.g., 0.05), not multiplied by 100.\n"
+            "5. Use only these functions: add, subtract, multiply, divide, table_max, table_min, table_sum, table_average."
+        )
+        system_message = (
+            "You are an expert DSL syntax corrector. Your task is to repair a given program to make it valid. "
+            "Only output the corrected program, prefixed with `PROGRAM:`."
+        )
+        user_message = (
+            f"The following program is invalid: `{program}`.\n\n"
+            f"Rewrite it to be a valid, flat-step DSL program.\n\n"
+            f"Rules:\n{repair_rules}\n\n"
+            f"Valid program:"
+        )
+        prompt = self.format_prompt(
+            system_message=system_message,
+            user_message=user_message,
+            enable_thinking=False,
+        )
+        raw_repaired = self.generate_text(prompt, max_new_tokens=128, temperature=0.0)
+        repaired_program = extract_answer(raw_repaired)
+
+        if repaired_program and _is_valid_dsl_program(repaired_program):
+            logger.debug("Successfully repaired program to: %s", repaired_program)
+            return repaired_program
+        else:
+            logger.warning(
+                "Failed to repair program. Repaired (raw): %r, Extracted: %r. Returning original.",
+                raw_repaired,
+                repaired_program,
+            )
+            return program
+
     def format_prompt(
         self,
         system_message: str,

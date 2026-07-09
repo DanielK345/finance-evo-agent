@@ -436,6 +436,9 @@ def evaluate(
         generation = next(gen_iter)
         predicted = generation.predicted_answer or extract_answer(generation.raw_output)
 
+        if predicted:
+            predicted = model.repair_program(predicted)
+
         total_input_tokens += generation.input_tokens
         total_output_tokens += generation.output_tokens
         count_by_type[q_type] = count_by_type.get(q_type, 0) + 1
