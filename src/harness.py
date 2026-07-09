@@ -161,7 +161,7 @@ def run_smoke_test(
         
         try:
             # 3. Evaluate on smoke test subset
-            eval_result = evaluate(strategy, smoke_dataset, model)
+            eval_result = evaluate(strategy, "smoke", smoke_dataset, model)
             
             # 4. Check that at least one prediction succeeded
             has_predictions = any(r.predicted_answer is not None for r in eval_result.per_question)
@@ -281,11 +281,11 @@ def run_evoagent(
             train_subset = Dataset.from_list(train_rows)
         
         logger.info("Evaluating on %d train examples...", len(train_subset))
-        train_result = evaluate(strategy, train_subset, model)
+        train_result = evaluate(strategy, "train", train_subset, model)
         logger.info("Train accuracy: %.3f", train_result.accuracy)
         
         logger.info("Evaluating on %d dev examples...", len(dev_dataset))
-        dev_result = evaluate(strategy, dev_dataset, model)
+        dev_result = evaluate(strategy, "dev", dev_dataset, model)
         logger.info("Dev accuracy: %.3f", dev_result.accuracy)
         
         # 4. Accumulate token usage
