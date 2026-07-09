@@ -254,6 +254,7 @@ def main() -> None:
     from src.model import QwenInference
 
     logger.info("Initialising QwenInference with model '%s'…", args.model)
+    print(f"Initialising QwenInference with model '{args.model}'…")
     model = QwenInference(
         model_name_or_path=args.model,
         max_new_tokens=args.max_new_tokens,
@@ -262,7 +263,11 @@ def main() -> None:
         gpu_memory_utilization=args.gpu_memory_utilization,
         max_model_len=args.max_model_len,
     )
+    logger.info("Calling model.load()...")
+    print("Calling model.load()...")
     model.load()
+    logger.info("model.load() completed successfully.")
+    print("model.load() completed successfully.")
 
     # ----------------------------------------------------------------
     # Run EvoAgent / Smoke Test

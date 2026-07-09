@@ -125,7 +125,7 @@ def run_test():
     import shutil
     shutil.rmtree("/runs/exp_test", ignore_errors=True)
     os.chdir("/evoagent")
-    subprocess.run(
+    result = subprocess.run(
         [
             "python", "main.py",
             "--T", "5",
@@ -137,8 +137,15 @@ def run_test():
             "--gpu-memory-utilization", "0.7",
             "--skip-analysis",
         ],
-        check=True,
+        check=False,
+        capture_output=True,
+        text=True,
     )
+    print("run_test stdout:\n", result.stdout)
+    print("run_test stderr:\n", result.stderr)
+    if result.returncode != 0:
+        print(f"run_test failed with return code {result.returncode}")
+        raise RuntimeError("Modal run_test failed. See logs above.")
     volume.commit()
 
 

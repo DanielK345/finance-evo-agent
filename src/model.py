@@ -91,6 +91,9 @@ class QwenInference:
             self.gpu_memory_utilization * 100,
         )
 
+        print(
+            f"Loading SGLang engine: model={name} gpu_mem={self.gpu_memory_utilization * 100:.0f}% max_model_len={self.max_model_len}"
+        )
         self._llm = sgl.Engine(
             model_path=name,
             mem_fraction_static=self.gpu_memory_utilization,
@@ -108,6 +111,7 @@ class QwenInference:
             self._tokenizer.pad_token = self._tokenizer.eos_token
 
         logger.info("Model loaded successfully via SGLang.")
+        print("Model loaded successfully via SGLang.")
 
     # ------------------------------------------------------------------
     # Core inference
