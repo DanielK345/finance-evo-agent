@@ -98,34 +98,49 @@ def select_parent_strategy(
 
 def select_curriculum_dataset(train_dataset: Dataset, iteration: int, train_size: int) -> Dataset:
     """
-    Selects the train_subset dynamically based on curriculum learning.
-    - Iteration 1: Easiest, shortest reading passages.
-    - Iteration 2: Harder "table_op" or multi-step questions.
-    - Other iterations (like 0, 3+): Easiest or standard subset.
+    Selects the train_subset dynamically based on a progressive curriculum.
+    - Iterations 0-1: Easiest questions (1-step programs, excluding table/division).
+    - Iterations 2-3: Medium questions (multi-step or division/table_op).
+    - Iterations 4+: Full random mix from the training set.
     """
+    if iteration >= 4:
+        # After warm-up, use the standard random subset, but shuffled for variety.
+        logger.info(f"Curriculum iter {iteration}: Using standard random {train_size} questions.")
+        return train_dataset.shuffle(seed=iteration).select(range(min(train_size, len(train_dataset))))
+
     rows = list(train_dataset)
-    row_details = []
+    easy_questions = []
+    hard_questions = []
+
     for r in rows:
-        passage = r.get("context") or r.get("article") or r.get("passage") or ""
         gold_program = r.get("answer") or ""
-        
         q_type = classify_question_type(gold_program)
         is_hard = q_type in ["table_op", "division"] or ("," in gold_program)
         
-        row_details.append({
-            "row": r,
-            "passage_len": len(passage),
-            "is_hard": is_hard
-        })
+        if is_hard:
+            hard_questions.append(r)
+        else:
+            easy_questions.append(r)
+    
+    # Sort each list by passage length for consistency and determinism
+    easy_questions.sort(key=lambda r: len(r.get("context", "")))
+    hard_questions.sort(key=lambda r: len(r.get("context", "")))
 
-    if iteration == 2:
-        # Prioritize rows with harder questions, then sort by passage length descending
-        row_details.sort(key=lambda x: (0 if x["is_hard"] else 1, -x["passage_len"]))
-    else:
-        # Prioritize rows with easier questions, then sort by passage length ascending
-        row_details.sort(key=lambda x: (1 if x["is_hard"] else 0, x["passage_len"]))
+    if iteration <= 1:
+        # Stage 1: Easiest questions only
+        logger.info(f"Curriculum iter {iteration}: Using Easiest {train_size} questions.")
+        selected_rows = easy_questions[:train_size]
+    else:  # iteration 2-3
+        # Stage 2: Mix of easy and hard, prioritizing hard
+        logger.info(f"Curriculum iter {iteration}: Using Harder mix of {train_size} questions.")
+        num_hard = int(train_size * 0.7)  # 70% hard
+        num_easy = train_size - num_hard
+        selected_rows = hard_questions[:num_hard] + easy_questions[:num_easy]
+    
+    if not selected_rows:
+        logger.warning("Curriculum selection resulted in empty dataset; falling back to standard slice.")
+        return train_dataset.select(range(min(train_size, len(train_dataset))))
 
-    selected_rows = [x["row"] for x in row_details[:min(train_size, len(row_details))]]
     return Dataset.from_list(selected_rows)
 
 
@@ -198,7 +213,7 @@ def run_evoagent(
     afo_prob_original: float = 0.3,
     afo_prob_latest: float = 0.3,
     progressive_reflections: bool = True,
-    use_curriculum: bool = False,
+    use_curriculum: bool = True,
 ) -> StrategyHistory:
     """
     Run the EvoAgent loop for up to T iterations.
