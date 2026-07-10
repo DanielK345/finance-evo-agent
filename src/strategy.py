@@ -403,34 +403,34 @@ def make_seed_strategy() -> Strategy:
         "Bạn là một chuyên gia phân tích tài chính. Nhiệm vụ của bạn là đọc một đoạn văn bản và trả lời câu hỏi bằng cách tạo ra một chương trình toán học ngắn gọn."
     )
     ex1 = FewShotExample(
-        passage="Năm 2020, doanh thu đạt 11.228 tỷ đồng. Cho năm 2021, chúng tôi dự phóng doanh thu là 11.565 tỷ đồng, tăng 3% so với cùng kỳ năm trước.",
-        question="Tính doanh thu dự phóng cho năm 2021 dựa trên doanh thu năm 2020 và tỷ lệ tăng trưởng.",
-        answer="multiply(11228, 1.03)",
-        reasoning="<think>\n**1. Identify Key Numbers:** Doanh thu 2020 (giá trị gốc): 11.228 tỷ. Tăng trưởng (so với 2020): 3%, tương đương hệ số 1.03.\n**2. Formulate Plan:** Nhân doanh thu năm 2020 với hệ số tăng trưởng để ra doanh thu 2021.\n**3. Construct Program:** multiply(11228, 1.03).\n</think>\n{\n  \"Reasoning\": \"Dựa trên doanh thu 2020 và tỷ lệ tăng trưởng 3%.\",\n  \"Program syntax\": \"multiply(11228, 1.03)\",\n  \"Numerical result\": \"11564.84\"\n}",
+        passage="Báo cáo tài chính cho thấy tổng tài sản của công ty là 10.000 tỷ đồng và tổng nợ phải trả là 4.000 tỷ đồng.",
+        question="Tính vốn chủ sở hữu của công ty.",
+        answer="subtract(10000, 4000)",
+        reasoning="<think>\n**1. Identify Key Numbers:** Tổng tài sản: 10.000 tỷ. Tổng nợ phải trả: 4.000 tỷ.\n**2. Formulate Plan:** Vốn chủ sở hữu = Tổng tài sản - Tổng nợ phải trả.\n**3. Construct Program:** subtract(10000, 4000).\n</think>\n{\n  \"Reasoning\": \"Lấy tổng tài sản trừ đi tổng nợ phải trả để tính vốn chủ sở hữu.\",\n  \"Program syntax\": \"subtract(10000, 4000)\",\n  \"Numerical result\": \"6000\"\n}",
     )
     ex2 = FewShotExample(
         passage="Năm 2021, doanh thu của công ty là 500 tỷ đồng. Năm 2022, doanh thu tăng lên 550 tỷ đồng. Trong một giai đoạn khác, từ quý 1 đến quý 2 năm 2023, doanh thu tăng từ 120 tỷ lên 132 tỷ.",
         question="Tính tốc độ tăng trưởng doanh thu trung bình cho hai giai đoạn được đề cập.",
         answer="divide(550, 500), subtract(#0, 1), divide(132, 120), subtract(#2, 1), add(#1, #3), divide(#4, 2)",
-        reasoning="<think>\n**1. Identify Key Numbers:** Giai đoạn 1: Doanh thu gốc 500, doanh thu cuối 550. Giai đoạn 2: Doanh thu gốc 120, doanh thu cuối 132.\n**2. Formulate Plan:** a. Tính tăng trưởng GĐ1. b. Tính tăng trưởng GĐ2. c. Tính trung bình của hai kết quả.\n**3. Construct Program:** divide(550, 500), subtract(#0, 1), divide(132, 120), subtract(#2, 1), add(#1, #3), divide(#4, 2).\n</think>\n{\n  \"Reasoning\": \"Tính tốc độ tăng trưởng cho từng giai đoạn riêng biệt, sau đó lấy trung bình cộng của hai tốc độ đó.\",\n  \"Program syntax\": \"divide(550, 500), subtract(#0, 1), divide(132, 120), subtract(#2, 1), add(#1, #3), divide(#4, 2)\",\n  \"Numerical result\": \"0.1\"\n}",
+        reasoning="<think>\n**1. Identify Key Numbers:** Giai đoạn 1: Doanh thu gốc 500, doanh thu cuối 550. Giai đoạn 2: Doanh thu gốc 120, doanh thu cuối 132.\n**2. Formulate Plan:** a. Tính tăng trưởng GĐ1 ((cuối/gốc) - 1). b. Tính tăng trưởng GĐ2. c. Cộng hai kết quả lại và chia cho 2 để lấy trung bình.\n**3. Construct Program:** divide(550, 500), subtract(#0, 1), divide(132, 120), subtract(#2, 1), add(#1, #3), divide(#4, 2).\n</think>\n{\n  \"Reasoning\": \"Tính tốc độ tăng trưởng cho từng giai đoạn riêng biệt, sau đó lấy trung bình cộng của hai tốc độ đó.\",\n  \"Program syntax\": \"divide(550, 500), subtract(#0, 1), divide(132, 120), subtract(#2, 1), add(#1, #3), divide(#4, 2)\",\n  \"Numerical result\": \"0.1\"\n}",
     )
     ex3 = FewShotExample(
-        passage="Công ty Cổ phần Sữa Việt Nam (Vinamilk) công bố doanh thu quý 1 năm 2023 đạt 15.000 tỷ đồng, trong khi cùng kỳ năm 2022 doanh thu là 14.500 tỷ đồng. Lợi nhuận sau thuế của quý 1 2023 là 2.500 tỷ đồng.",
-        question="Tính tốc độ tăng trưởng doanh thu của Vinamilk trong quý 1 năm 2023 so với cùng kỳ năm trước.",
-        answer="subtract(15000, 14500), divide(#0, 14500)",
-        reasoning="<think>\n**1. Identify Key Numbers:** Doanh thu Q1 2023 (kỳ hiện tại): 15.000 tỷ. Doanh thu Q1 2022 (kỳ gốc để so sánh): 14.500 tỷ. Lợi nhuận (không liên quan): 2.500 tỷ.\n**2. Formulate Plan:** Lấy doanh thu 2023 trừ đi doanh thu 2022 để tìm chênh lệch. Sau đó, chia chênh lệch cho doanh thu gốc 2022 để tính tốc độ tăng trưởng.\n**3. Construct Program:** subtract(15000, 14500), divide(#0, 14500).\n</think>\n{\n  \"Reasoning\": \"Tính chênh lệch doanh thu và chia cho doanh thu gốc để tìm tỷ lệ tăng trưởng.\",\n  \"Program syntax\": \"subtract(15000, 14500), divide(#0, 14500)\",\n  \"Numerical result\": \"0.03448\"\n}",
-    )
-    ex4 = FewShotExample(
         passage="Bảng tóm tắt kết quả kinh doanh:\n| | 2020 | 2021 | 2022 |\n|---|---|---|---|\n| Doanh thu | 1,155 | 1,234 | 1,567 |\n| Lợi nhuận | 155 | 182 | 210 |",
         question="Tổng lợi nhuận từ năm 2020 đến 2022 là bao nhiêu?",
         answer="table_sum(Lợi nhuận, none)",
         reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tính tổng trên hàng 'Lợi nhuận' của bảng.\n**2. Formulate Plan:** Sử dụng hàm table_sum để tính tổng tất cả các giá trị số trên hàng đó, không có điều kiện lọc.\n**3. Construct Program:** table_sum(Lợi nhuận, none).\n</think>\n{\n  \"Reasoning\": \"Sử dụng hàm table_sum để tính tổng cột Lợi nhuận.\",\n  \"Program syntax\": \"table_sum(Lợi nhuận, none)\",\n  \"Numerical result\": \"547\"\n}",
     )
+    ex4 = FewShotExample(
+        passage="Chi phí của công ty:\n| Chi tiết | 2021 | 2022 |\n|---|---|---|\n| Chi phí bán hàng | 200 | 250 |\n|   - Chi phí quảng cáo | 80 | 100 |",
+        question="Tính tổng chi phí quảng cáo trong hai năm 2021 và 2022.",
+        answer="table_sum(  - Chi phí quảng cáo, none)",
+        reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tính tổng trên hàng '  - Chi phí quảng cáo'. Cần chú ý khoảng trắng ở đầu để khớp chính xác.\n**2. Formulate Plan:** Sử dụng hàm table_sum trên hàng này để tính tổng.\n**3. Construct Program:** table_sum(  - Chi phí quảng cáo, none).\n</think>\n{\n  \"Reasoning\": \"Sử dụng hàm table_sum để tính tổng trên hàng con 'Chi phí quảng cáo', bao gồm cả khoảng trắng đầu dòng để khớp chính xác.\",\n  \"Program syntax\": \"table_sum(  - Chi phí quảng cáo, none)\",\n  \"Numerical result\": \"180\"\n}",
+    )
     ex5 = FewShotExample(
-        passage="Lợi nhuận của công ty trong ba năm 2020, 2021, và 2022 lần lượt là 150 tỷ, 175 tỷ, và 200 tỷ đồng.",
-        question="Tính lợi nhuận trung bình của công ty trong giai đoạn 2020-2022.",
-        answer="add(150, 175), add(#0, 200), divide(#1, 3)",
-        reasoning="<think>\n**1. Identify Key Numbers:** Lợi nhuận 2020: 150 tỷ. Lợi nhuận 2021: 175 tỷ. Lợi nhuận 2022: 200 tỷ. Tổng số kỳ: 3 năm.\n**2. Formulate Plan:** Cộng lợi nhuận của cả 3 năm lại với nhau. Sau đó, chia tổng cho 3 (số kỳ) để tìm giá trị trung bình.\n**3. Construct Program:** add(150, 175), add(#0, 200), divide(#1, 3).\n</think>\n{\n  \"Reasoning\": \"Tính tổng lợi nhuận 3 năm và chia cho 3 để tìm giá trị trung bình.\",\n  \"Program syntax\": \"add(150, 175), add(#0, 200), divide(#1, 3)\",\n  \"Numerical result\": \"175\"\n}",
+        passage="Bảng lợi nhuận:\n| | 2020 | 2021 | 2022 |\n|---|---|---|---|\n| Lợi nhuận ròng | 150 | 120 | 200 |",
+        question="Tính chênh lệch giữa lợi nhuận ròng cao nhất và thấp nhất trong giai đoạn 2020-2022.",
+        answer="table_max(Lợi nhuận ròng, none), table_min(Lợi nhuận ròng, none), subtract(#0, #1)",
+        reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tìm giá trị lớn nhất và nhỏ nhất trên hàng 'Lợi nhuận ròng' của bảng.\n**2. Formulate Plan:** Đầu tiên, dùng table_max để tìm số lớn nhất. Sau đó, dùng table_min để tìm số nhỏ nhất. Cuối cùng, dùng subtract để lấy kết quả của bước đầu trừ đi kết quả của bước hai.\n**3. Construct Program:** table_max(Lợi nhuận ròng, none), table_min(Lợi nhuận ròng, none), subtract(#0, #1).\n</think>\n{\n  \"Reasoning\": \"Tìm giá trị lớn nhất và nhỏ nhất của hàng 'Lợi nhuận ròng' bằng hàm table_max và table_min, sau đó dùng subtract để tính chênh lệch.\",\n  \"Program syntax\": \"table_max(Lợi nhuận ròng, none), table_min(Lợi nhuận ròng, none), subtract(#0, #1)\",\n  \"Numerical result\": \"80\"\n}",
     )
     return Strategy(
         id=str(uuid.uuid4()),
