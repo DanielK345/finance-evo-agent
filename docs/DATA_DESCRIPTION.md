@@ -9,7 +9,7 @@ few-shot examples and convention reference.
 
 ## 1. Benchmark files: `train.json`, `dev.json`, `test.json`
 
-**Format:** JSON array of objects. Sizes: train=2,993, dev=584, test=497 (total 4,074).
+**Format:** JSON array of objects. Sizes: train=2,986, dev=584, test=495 (total 4,065).
 
 ### 1.1 Top-level item schema
 

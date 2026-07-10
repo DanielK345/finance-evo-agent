@@ -98,22 +98,21 @@ class TokenBudget:
 
     def add_eval(self, result: EvalResult) -> None:
         """
-        TODO: Implement this method to accumulate token usage from an EvalResult
-        into qwen_input and qwen_output.
+        Accumulate token usage from an EvalResult into qwen_input and qwen_output.
         """
         self.qwen_input += result.total_input_tokens
         self.qwen_output += result.total_output_tokens
 
     def add_meta(self, tokens: int) -> None:
         """
-        TODO: Implement this method to accumulate meta-agent token usage (reflect/propose).
+        Accumulate meta-agent token usage (reflect/propose).
         """
         self.meta_total += tokens
 
     @property
     def qwen_total(self) -> int:
         """
-        TODO: Return the sum of qwen_input and qwen_output tokens.
+        Return the sum of qwen_input and qwen_output tokens.
         """
         return self.qwen_input + self.qwen_output
 
@@ -200,18 +199,6 @@ def classify_question_type(program: str) -> str:
 # Prompt construction
 # ------------------------------------------------------------------
 
-_COT_INSTRUCTIONS: dict[CoTFormat, str] = {
-    CoTFormat.NONE: "",
-    CoTFormat.STEPBYSTEP: (
-        "Hãy suy nghĩ từng bước trước khi đưa ra đáp án. "
-        "Cuối cùng, viết chương trình dưới dạng 'Chương trình: <program>'."
-    ),
-    CoTFormat.CHAIN: (
-        "Hãy lập luận theo chuỗi suy nghĩ (chain-of-thought) để giải thích cách giải. "
-        "Kết thúc bằng 'Chương trình: <program>'."
-    ),
-}
-
 _SYSTEM_MESSAGE = (
     "Bạn là một trợ lý AI chuyên phân tích tài chính tiếng Việt. "
     "Nhiệm vụ của bạn là viết chương trình dạng các hàm toán học để trả lời câu hỏi dựa trên văn bản và bảng số liệu được cung cấp."
@@ -272,63 +259,46 @@ def build_prompt(
     question: str,
 ) -> str:
     """
-    Construct the user-facing portion of the prompt for one example.
+    Construct the user-facing portion of the prompt for one example, following
+    the scaffold recommended in docs/DATA_DESCRIPTION.md.
     """
     few_shot_block = build_few_shot_block(strategy.few_shot_examples)
 
-    # Check if this is a legacy template containing placeholders
-    if "{passage}" in strategy.prompt_template:
-        try:
-            user_message = strategy.prompt_template.format(
-                passage=passage,
-                question=question,
-                few_shot_block=few_shot_block,
-                cot_instruction="",
-            )
-        except KeyError as exc:
-            raise ValueError(
-                f"Strategy {strategy.id} prompt_template references unknown key {exc}. "
-                "Valid keys: passage, question, few_shot_block, cot_instruction."
-            ) from exc
-    else:
-        # Structured scaffolding: General phrasing -> few-shot -> passage -> question
-        parts = []
-        if strategy.prompt_template:
-            parts.append(strategy.prompt_template.strip())
-        if few_shot_block:
-            parts.append(few_shot_block.strip())
-        
-        parts.append(f"Bối cảnh:\n{passage}")
-        parts.append(f"Câu hỏi: {question}")
-        user_message = "\n\n".join(parts)
-
-    # Inject DSL rules unconditionally
-    user_message = f"{user_message.strip()}\n\n{_DSL_BLOCK}"
+    # 1. Start with the evolvable high-level instruction from the strategy.
+    # 2. Add the fixed DSL rules scaffold.
+    # 3. Add few-shot examples.
+    # 4. Add the specific problem context.
+    parts = [
+        strategy.prompt_template.strip(),
+        _DSL_BLOCK,
+    ]
+    if few_shot_block:
+        parts.append(few_shot_block)
     
-    # Inject CoT and output format anchor
+    parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
+    user_message = "\n\n".join(parts)
+
+    # 5. Add the final, fixed output format instructions.
     if strategy.cot_format != CoTFormat.NONE:
-        user_message = (
-            f"{user_message}\n"
-            f"Quy tắc đầu ra cho mô hình lập luận (CoT):\n"
-            f"1. Hãy trình bày quá trình lập luận và suy nghĩ thật ngắn gọn bên trong cặp thẻ <think>...</think> (tối đa 200 từ, tập trung hoàn toàn vào công thức toán học và các bước tính toán, KHÔNG viết dông dài hay lặp lại câu hỏi).\n"
-            f"2. Ngay sau thẻ đóng </think>, hãy trả về một khối JSON duy nhất chứa câu trả lời với cấu trúc và 3 khóa chính xác như sau (KHÔNG thêm bất kỳ văn bản nào bên ngoài khối JSON này):\n"
-            f"{{\n"
-            f"  \"Reasoning\": \"Giải thích ngắn gọn bằng tiếng Việt (tối đa 2-3 câu) về cách tính toán\",\n"
-            f"  \"Program syntax\": \"Chương trình toán học dạng phẳng viết theo DSL (ví dụ: subtract(7.758, 7.523), divide(#0, 7.523))\",\n"
-            f"  \"Numerical result\": \"Kết quả số học tính toán cuối cùng ở dạng số hoặc tỷ lệ thập phân (ví dụ: 0.03124)\"\n"
-            f"}}\n"
-            f"3. Trường \"Program syntax\" phải chứa đúng chương trình DSL, KHÔNG dùng markdown, dấu ngoặc kép, hoặc giải thích bổ sung.\n"
-            f"Chú ý: KHÔNG đặt khối JSON bên trong bất kỳ thẻ block code markdown nào khác, chỉ trả về khối JSON trần ngay sau </think>."
+        user_message += (
+            "\n\nQuy tắc đầu ra cho mô hình lập luận (CoT):\n"
+            "1. Hãy trình bày quá trình lập luận và suy nghĩ thật ngắn gọn bên trong cặp thẻ <think>...</think> (tập trung hoàn toàn vào công thức toán học và các bước tính toán, KHÔNG viết dông dài hay lặp lại câu hỏi).\n"
+            "2. Ngay sau thẻ đóng </think>, hãy trả về một khối JSON duy nhất chứa câu trả lời với cấu trúc và 3 khóa chính xác như sau (KHÔNG thêm bất kỳ văn bản nào bên ngoài khối JSON này):\n"
+            "{\n"
+            '  "Reasoning": "Giải thích ngắn gọn bằng tiếng Việt (tối đa 2-3 câu) về cách tính toán",\n'
+            '  "Program syntax": "Chương trình toán học dạng phẳng viết theo DSL (ví dụ: subtract(7.758, 7.523), divide(#0, 7.523))",\n'
+            '  "Numerical result": "Kết quả số học tính toán cuối cùng ở dạng số hoặc tỷ lệ thập phân (ví dụ: 0.03124)"\n'
+            "}\n"
+            '3. Trường "Program syntax" phải chứa đúng chương trình DSL, KHÔNG dùng markdown, dấu ngoặc kép, hoặc giải thích bổ sung.\n'
+            "Chú ý: KHÔNG đặt khối JSON bên trong bất kỳ thẻ block code markdown nào khác, chỉ trả về khối JSON trần ngay sau </think>."
         )
     else:
-        user_message = (
-            f"{user_message}\n"
-            f"Chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
-            f"KHÔNG thêm giải thích, bình luận, thẻ code markdown, hay bất kỳ văn bản nào khác. "
-            f"Nếu bạn không thể tạo ra chương trình DSL hợp lệ, hãy trả về EXACTLY: PROGRAM: invalid\n"
-            f"Ví dụ: PROGRAM: subtract(108.50, 100), divide(#0, 100)"
+        user_message += (
+            "\n\nChỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+            "KHÔNG thêm giải thích, bình luận, thẻ code markdown, hay bất kỳ văn bản nào khác. "
+            "Nếu bạn không thể tạo ra chương trình DSL hợp lệ, hãy trả về EXACTLY: PROGRAM: invalid\n"
+            "Ví dụ: PROGRAM: subtract(108.50, 100), divide(#0, 100)"
         )
-
     return user_message
 
 

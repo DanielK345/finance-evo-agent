@@ -40,60 +40,49 @@ def select_parent_strategy(
     """
     Select the parent strategy to mutate based on the Always-From-Original (AFO) mode.
 
-    TODO: Implement the Always-From-Original (AFO) parent selection policy.
-    Modes:
-    - 'none': Always mutate from the latest strategy in history.
-    - 'best': Always mutate from the best strategy (highest dev accuracy) found so far.
-    - 'original': Always mutate from the original seed strategy (iteration 0).
-    - 'probabilistic': Select from Best, Original, and Latest based on the provided probabilities.
+    Select the parent strategy to mutate based on the Always-From-Original (AFO) mode.
     """
     if not history.strategies:
         return None
-    
+
     if afo_mode == "none":
-        return history.strategies[-1]
-    
-    elif afo_mode == "best":
-        best_strategy = history.strategies[0]
-        best_dev_acc = -1.0
-        for s in history.strategies:
-            if s.metadata and s.metadata.dev_accuracy is not None:
-                if s.metadata.dev_accuracy > best_dev_acc:
-                    best_dev_acc = s.metadata.dev_accuracy
-                    best_strategy = s
-        return best_strategy
-    
-    elif afo_mode == "original":
+        return history.latest_strategy()
+
+    if afo_mode == "best":
+        return history.best_strategy() or history.latest_strategy()
+
+    if afo_mode == "original":
         return history.strategies[0]
-    
-    elif afo_mode == "probabilistic":
+
+    if afo_mode == "probabilistic":
         import numpy as np
+
+        candidates = []
+        probs = []
         
-        # Find best strategy
-        best_strategy = history.strategies[0]
-        best_dev_acc = -1.0
-        for s in history.strategies:
-            if s.metadata and s.metadata.dev_accuracy is not None:
-                if s.metadata.dev_accuracy > best_dev_acc:
-                    best_dev_acc = s.metadata.dev_accuracy
-                    best_strategy = s
-        
-        original_strategy = history.strategies[0]
-        latest_strategy = history.strategies[-1]
-        
-        candidates = [best_strategy, original_strategy, latest_strategy]
-        probabilities = [afo_prob_best, afo_prob_original, afo_prob_latest]
-        
+        best = history.best_strategy()
+        if best:
+            candidates.append(best)
+            probs.append(afo_prob_best)
+
+        original = history.strategies[0]
+        candidates.append(original)
+        probs.append(afo_prob_original)
+
+        latest = history.latest_strategy()
+        # Avoid duplicating if latest is also best or original
+        if latest and latest not in candidates:
+            candidates.append(latest)
+            probs.append(afo_prob_latest)
+
         # Normalize probabilities
-        total = sum(probabilities)
-        probabilities = [p / total for p in probabilities]
+        total = sum(probs)
+        norm_probs = [p / total for p in probs]
         
-        selected = np.random.choice(candidates, p=probabilities)
-        return selected
-    
-    else:
-        # Default to latest
-        return history.strategies[-1]
+        return np.random.choice(candidates, p=norm_probs)
+
+    # Default to latest if mode is unknown
+    return history.latest_strategy()
 
 
 def select_curriculum_dataset(train_dataset: Dataset, iteration: int, train_size: int) -> Dataset:
@@ -151,52 +140,43 @@ def run_smoke_test(
 ) -> bool:
     """
     Run the strategy on up to 5 examples to verify structural validity.
+    Run the strategy on up to 5 examples to verify structural validity.
     Returns True if it passes, False if it fails.
-
-    TODO: Implement the pre-flight smoke test.
-    Steps:
-      1. Select up to 5 examples from train_dataset.
-      2. Temporarily set model.max_new_tokens based on strategy.cot_format (4096 if CoT, 256 if direct).
-      3. Evaluate the strategy on this subset using evaluate().
-      4. Check that at least one predicted answer is not None (i.e. program extraction succeeded).
-      5. Check that average output tokens generated per question does not exceed 90% of the token limit 
-         (to prevent infinite looping/truncation).
-      6. Return True if valid, False otherwise. Make sure to restore model.max_new_tokens at the end.
     """
+    original_max_tokens = model.max_new_tokens
     try:
-        # 1. Select up to 5 examples
-        smoke_dataset = Dataset.from_list(list(train_dataset)[:5])
-        
-        # 2. Set max_new_tokens based on CoT format
-        original_max_tokens = model.max_new_tokens
-        if strategy.cot_format.value == "cot":
+        smoke_dataset = train_dataset.select(range(min(5, len(train_dataset))))
+
+        if strategy.cot_format != CoTFormat.NONE:
             model.max_new_tokens = 4096
         else:
             model.max_new_tokens = 256
-        
-        try:
-            # 3. Evaluate on smoke test subset
-            eval_result = evaluate(strategy, "smoke", smoke_dataset, model)
-            
-            # 4. Check that at least one prediction succeeded
-            has_predictions = any(r.predicted_answer is not None for r in eval_result.per_question)
-            if not has_predictions:
-                return False
-            
-            # 5. Check average output tokens doesn't exceed 90% of limit
-            if eval_result.per_question:
-                avg_output_tokens = eval_result.total_output_tokens / len(eval_result.per_question)
-                token_limit_90pct = model.max_new_tokens * 0.9
-                if avg_output_tokens > token_limit_90pct:
-                    return False
-            
-            return True
-        finally:
-            # 6. Restore original max_new_tokens
-            model.max_new_tokens = original_max_tokens
+
+        eval_result = evaluate(strategy, "smoke", smoke_dataset, model)
+
+        # 4. Check that at least one predicted program was extracted.
+        if not any(r.predicted_answer for r in eval_result.per_question):
+            logger.warning("Smoke test failed: no programs extracted.")
+            return False
+
+        # 5. Check for token truncation.
+        avg_output = eval_result.total_output_tokens / len(eval_result.per_question)
+        if avg_output >= model.max_new_tokens * 0.9:
+            logger.warning(
+                "Smoke test failed: average output tokens (%.1f) too close to limit (%d).",
+                avg_output,
+                model.max_new_tokens,
+            )
+            return False
+
+        logger.info("Smoke test passed.")
+        return True
+
     except Exception as e:
         logger.warning("Smoke test failed with exception: %s", e)
         return False
+    finally:
+        model.max_new_tokens = original_max_tokens
 
 
 def run_evoagent(
@@ -292,7 +272,7 @@ def run_evoagent(
                 strategy = fallback_parent
         
         # 2. Set model.max_new_tokens dynamically
-        if strategy.cot_format.value == "cot":
+        if strategy.cot_format != CoTFormat.NONE:
             model.max_new_tokens = 4096
         else:
             model.max_new_tokens = 256
@@ -316,27 +296,15 @@ def run_evoagent(
         budget.add_eval(train_result)
         budget.add_eval(dev_result)
         
-        # Update strategy metadata
-        strategy.metadata = StrategyMetadata(
-            iteration=iteration,
-            train_accuracy=train_result.accuracy,
-            dev_accuracy=dev_result.accuracy,
-            token_cost_claude=0,
-            token_cost_qwen=train_result.total_input_tokens + train_result.total_output_tokens +
-                           dev_result.total_input_tokens + dev_result.total_output_tokens,
+        # Update strategy metadata and append to history
+        strategy.metadata.iteration = iteration
+        strategy.metadata.train_accuracy = train_result.accuracy
+        strategy.metadata.dev_accuracy = dev_result.accuracy
+        strategy.metadata.token_cost_qwen = (
+            train_result.total_input_tokens + train_result.total_output_tokens +
+            dev_result.total_input_tokens + dev_result.total_output_tokens
         )
-        
-        history.strategies.append(strategy)
-        history.reflections.append(None)  # Reserve slot for reflection
-        
-        # Write strategy record to history.jsonl
-        record_data = {
-            "record_type": "strategy",
-            "data": strategy.to_dict()
-        }
-        history.path.parent.mkdir(parents=True, exist_ok=True)
-        with history.path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record_data, ensure_ascii=False) + "\n")
+        history.append_strategy(strategy)
         
         _save_strategy_json(strategy, output_dir, iteration)
         _save_eval_result(train_result, output_dir, iteration, "train")
@@ -345,17 +313,9 @@ def run_evoagent(
         # 5. Reflect on errors (except last iteration)
         if iteration < T - 1:
             logger.info("Reflecting on errors...")
-            reflection, _ = reflect_self(strategy, dev_result, model, progressive_reflections)
-            history.reflections[-1] = reflection  # Update the last slot
-            
-            # Write reflection record to history.jsonl
-            record_data = {
-                "record_type": "reflection",
-                "data": reflection.to_dict()
-            }
-            with history.path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(record_data, ensure_ascii=False) + "\n")
-            
+            reflection, meta_tokens = reflect_self(strategy, dev_result, model, progressive_reflections)
+            budget.add_meta(meta_tokens)
+            history.append_reflection(reflection)
             _save_reflection_json(reflection, output_dir, iteration)
         
         _print_leaderboard(history)
