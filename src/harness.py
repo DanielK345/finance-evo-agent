@@ -122,9 +122,34 @@ def select_curriculum_dataset(train_dataset: Dataset, iteration: int, train_size
     hard_questions.sort(key=lambda r: len(r.get("context", "")))
 
     if iteration <= 1:
-        # Stage 1: Easiest questions only
-        logger.info(f"Curriculum iter {iteration}: Using Easiest {train_size} questions.")
-        selected_rows = easy_questions[:train_size]
+        # Stage 1: Easiest questions only, balanced across types
+        logger.info(f"Curriculum iter {iteration}: Using balanced Easiest {train_size} questions.")
+        
+        easy_by_type: dict[str, list] = {}
+        for r in easy_questions:
+            q_type = classify_question_type(r.get("answer", ""))
+            if q_type not in easy_by_type:
+                easy_by_type[q_type] = []
+            easy_by_type[q_type].append(r)
+
+        # Sort each category internally by length
+        for q_type in easy_by_type:
+            easy_by_type[q_type].sort(key=lambda r: len(r.get("context", "")))
+
+        selected_rows = []
+        indices = {q_type: 0 for q_type in easy_by_type}
+        types_in_rotation = sorted(list(easy_by_type.keys()))  # Sort for determinism
+        
+        # Round-robin selection to ensure balance
+        while len(selected_rows) < train_size and any(indices[t] < len(easy_by_type[t]) for t in types_in_rotation):
+            for q_type in types_in_rotation:
+                if indices[q_type] < len(easy_by_type[q_type]):
+                    selected_rows.append(easy_by_type[q_type][indices[q_type]])
+                    indices[q_type] += 1
+                    if len(selected_rows) >= train_size:
+                        break
+            if len(selected_rows) >= train_size:
+                break
     else:  # iteration 2-3
         # Stage 2: Mix of easy and hard, prioritizing hard
         logger.info(f"Curriculum iter {iteration}: Using Harder mix of {train_size} questions.")
