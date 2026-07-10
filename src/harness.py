@@ -25,7 +25,13 @@ from src.executor import EvalResult, evaluate, classify_question_type, TokenBudg
 from src.model import QwenInference
 from src.self_proposer import propose_self
 from src.self_reflector import reflect_self
-from src.strategy import Strategy, StrategyHistory, StrategyMetadata, make_seed_strategy
+from src.strategy import (
+    CoTFormat,
+    Strategy,
+    StrategyHistory,
+    StrategyMetadata,
+    make_seed_strategy,
+)
 
 logger = logging.getLogger(__name__)
 
