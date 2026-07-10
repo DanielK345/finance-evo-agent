@@ -215,8 +215,9 @@ _DSL_BLOCK = """QUY TẮC VIẾT CHƯƠNG TRÌNH:
 8. table_xxx chỉ nhận đúng 2 tham số: (tên_hàng, none).
 9. Số âm viết trực tiếp: add(-167.4, -53.3) — không dùng ngoặc thêm.
 10. CỰC KỲ QUAN TRỌNG VỀ TỶ LỆ PHẦN TRĂM: Kết quả đầu ra của chương trình PHẢI luôn ở dạng tỷ lệ thập phân (ví dụ: 0.05 thay vì 5%, hay 0.03124 thay vì 3.124%). Tuyệt đối KHÔNG nhân thêm 100 ở bước cuối cùng của chương trình (KHÔNG dùng multiply(#X, 100) cho các câu hỏi tính phần trăm).
-11. CỰC KỲ QUAN TRỌNG: Nếu cần một giá trị cụ thể từ bảng (ví dụ: doanh thu năm 2022), KHÔNG dùng hàm table_xxx. Hãy tự đọc bảng và viết TRỰC TIẾP con số đó vào hàm toán học.
-12. CỰC KỲ QUAN TRỌNG: Nếu câu hỏi yêu cầu tính chênh lệch hoặc so sánh đơn thuần mà không có từ 'phần trăm' hoặc '%', chỉ sử dụng duy nhất phép trừ (subtract) — KHÔNG tự động thêm bước chia (divide) để tính tỷ lệ.
+11. CỰC KỲ QUAN TRỌNG KHI TÍNH TĂNG TRƯỞNG/TỶ LỆ: Khi tính toán tốc độ tăng trưởng hoặc tỷ lệ thay đổi (ví dụ: (mới - cũ) / cũ), phép chia (divide) PHẢI LUÔN LUÔN sử dụng giá trị GỐC (số liệu của kỳ trước/cũ hơn) làm mẫu số.
+12. CỰC KỲ QUAN TRỌNG: Nếu cần một giá trị cụ thể từ bảng (ví dụ: doanh thu năm 2022), KHÔNG dùng hàm table_xxx. Hãy tự đọc bảng và viết TRỰC TIẾP con số đó vào hàm toán học.
+13. CỰC KỲ QUAN TRỌNG: Nếu câu hỏi yêu cầu tính chênh lệch hoặc so sánh đơn thuần mà không có từ 'phần trăm' hoặc '%', chỉ sử dụng duy nhất phép trừ (subtract) — KHÔNG tự động thêm bước chia (divide) để tính tỷ lệ.
 
 Ví dụ đúng:
   subtract(108.50, 100), divide(#0, 100) (Trích xuất trực tiếp số 108.50 và 100 từ văn bản/bảng)

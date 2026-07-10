@@ -430,7 +430,7 @@ def make_seed_strategy() -> Strategy:
         passage="Báo cáo tài chính của công ty PVT:\n| (Tỷ đồng) | FY 2018 | FY 2019 |\n|---|---|---|\n| Doanh thu | 7523 | 7758 |\n| Lợi nhuận | 780 | 821 |",
         question="Doanh thu của PVT trong năm 2019 tăng trưởng so với năm 2018 là bao nhiêu phần trăm?",
         answer="subtract(7758, 7523), divide(#0, 7523)",
-        reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tính tăng trưởng doanh thu từ 2018 đến 2019. Tôi cần tìm hàng 'Doanh thu' trong bảng. Từ hàng đó, tôi sẽ trích xuất giá trị cho cột 'FY 2019' (7758) và cột 'FY 2018' (7523).\n**2. Formulate Plan:** Tốc độ tăng trưởng = (hiện tại - quá khứ) / quá khứ. Đầu tiên, trừ giá trị 2018 khỏi giá trị 2019. Sau đó, chia kết quả cho giá trị 2018.\n**3. Construct Program:** subtract(7758, 7523), divide(#0, 7523).\n</think>\n{\n  \"Reasoning\": \"Trích xuất trực tiếp doanh thu 2019 và 2018 từ bảng, sau đó tính tốc độ tăng trưởng.\",\n  \"Program syntax\": \"subtract(7758, 7523), divide(#0, 7523)\",\n  \"Numerical result\": \"0.03123\"\n}",
+        reasoning="<think>\n**1. Identify Key Numbers:** Doanh thu 'FY 2019' (kỳ hiện tại): 7758. Doanh thu 'FY 2018' (kỳ gốc): 7523.\n**2. Formulate Plan:** Tốc độ tăng trưởng = (hiện tại - gốc) / gốc. Đầu tiên, trừ giá trị gốc khỏi giá trị hiện tại. Sau đó, chia kết quả cho giá trị gốc (7523).\n**3. Construct Program:** subtract(7758, 7523), divide(#0, 7523).\n</think>\n{\n  \"Reasoning\": \"Trích xuất trực tiếp doanh thu 2019 và 2018 từ bảng, sau đó tính tốc độ tăng trưởng bằng cách chia cho giá trị gốc của năm 2018.\",\n  \"Program syntax\": \"subtract(7758, 7523), divide(#0, 7523)\",\n  \"Numerical result\": \"0.03123\"\n}",
     )
     return Strategy(
         id=str(uuid.uuid4()),
