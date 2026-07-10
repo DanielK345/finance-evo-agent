@@ -420,190 +420,62 @@ def clean_and_fix_program(program: str) -> str:
 
 def extract_answer(text: str) -> Optional[str]:
     """
-    Extract a mathematical program string from a model's free-form output.
+    Extract the DSL program from a model's free-form CoT output.
 
-    Handles multi-line programs, balanced nested parentheses, prefixes,
-    and Qwen3-style thinking blocks (<think>...</think> or "Thinking Process:").
+    This function strictly enforces the `<think>...</think>{...}` format. It
+    locates the JSON block immediately following the closing </think> tag,
+    parses it, and extracts the value of the "Program syntax" key.
+
+    Returns the program string on success, or None if parsing fails at any
+    step.
     """
-    if not text:
+    if not text or "</think>" not in text:
         return None
 
-    # First check if there is a </think> block.
-    # If so, the JSON block must be after the </think> tag.
-    content_after_think = text
-    if "</think>" in text:
-        parts = text.split("</think>")
-        content_after_think = parts[-1].strip()
-
-    # Try to extract from JSON format first
-    json_match = re.search(r"\{.*\}", content_after_think, re.DOTALL)
-    if json_match:
-        try:
-            import json
-            data = json.loads(json_match.group(), strict=False)
-            program_val = None
-            for key in ["Program syntax", "program syntax", "Program", "program", "program_syntax"]:
-                if key in data:
-                    program_val = data[key]
-                    break
-            if not program_val:
-                for key, val in data.items():
-                    if "program" in key.lower() or "syntax" in key.lower():
-                        program_val = val
-                        break
-            if program_val and isinstance(program_val, str):
-                program_val = program_val.strip()
-                program_val = re.sub(r"^`+", "", program_val)
-                program_val = re.sub(r"`+$", "", program_val).strip()
-                if program_val:
-                    return clean_and_fix_program(program_val)
-        except Exception:
-            pass
-
-    # Fallback: operate on content_after_think for the rest of extraction
-    text = content_after_think
-
-    # ---- 0. Strip Qwen3 thinking blocks ----
-    # Remove <think>...</think> blocks (Qwen3 native thinking format)
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    text = re.sub(r"<think>.*$", "", text, flags=re.DOTALL)
-
-    # ---- High-priority strict PROGRAM: extraction ----
-    program_match = re.search(r"PROGRAM:\s*(.*)", text, re.IGNORECASE)
-    if program_match:
-        # Extract the line containing the program
-        prog_text = program_match.group(1).strip().split("\n")[0].strip()
-        # Clean markdown backticks if any
-        prog_text = re.sub(r"^`+", "", prog_text)
-        prog_text = re.sub(r"`+$", "", prog_text).strip()
-        if prog_text and prog_text.lower() != "invalid":
-            return clean_and_fix_program(prog_text)
+    # Find the content immediately after the last </think> tag.
+    try:
+        content_after_think = text.rsplit("</think>", 1)[1].strip()
+    except IndexError:
         return None
 
-    # If there's an explicit label like "Chương trình: X" or "**Answer:**\n X",
-    # extract only what comes after it. This handles Thinking Process blocks that
-    # end with a clearly labeled answer.
-    explicit_label = re.search(
-        r"(?:ch\u01b0\u01a1ng\s*tr\u00ecnh|program|\*\*answer\*\*|\*\*\u0111\u00e1p\s*\u00e1n\*\*)\s*[:\-]?\s*\n*(.*)",
-        text,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
-    if explicit_label:
-        text = explicit_label.group(1).strip()
-    else:
-        # Greedy strip: if "Thinking Process:" is present, drop everything up to
-        # a double newline that *immediately* precedes a line starting with a
-        # known operation (i.e. the final answer paragraph).
-        if re.search(r"Thinking Process:", text, re.IGNORECASE):
-            # Try to find the LAST paragraph that contains only program tokens
-            # (no bullet points, no markdown headers)
-            paragraphs = re.split(r"\n{2,}", text)
-            clean_paragraphs = []
-            for para in paragraphs:
-                para = para.strip()
-                # Keep paragraphs that look like programs (function calls) and
-                # NOT like thinking step headers (numbered lists, markdown headers)
-                if para and not re.match(r"^(\d+\.|#+|\*\*|Thinking Process)", para):
-                    clean_paragraphs.append(para)
-            text = "\n\n".join(clean_paragraphs) if clean_paragraphs else text
-
-    text = text.strip()
-
-    if not text:
+    # Find the first opening brace '{' to locate the start of the JSON.
+    json_start = content_after_think.find("{")
+    if json_start == -1:
         return None
 
-    # Operations list
-    ops = {"add", "subtract", "multiply", "divide", "table_average", "table_max", "table_min", "table_sum", "abs"}
+    # Attempt to find the matching closing brace '}' to isolate the JSON object.
+    # This is a simple heuristic; for deeply nested JSON, a more robust
+    # parser would be needed, but this is sufficient for our 3-key schema.
+    brace_level = 1
+    json_end = -1
+    for i in range(json_start + 1, len(content_after_think)):
+        if content_after_think[i] == "{":
+            brace_level += 1
+        elif content_after_think[i] == "}":
+            brace_level -= 1
+        
+        if brace_level == 0:
+            json_end = i + 1
+            break
+            
+    if json_end == -1:
+        return None
+        
+    json_text = content_after_think[json_start:json_end]
 
-    # 1. Strip markdown code blocks
-    text = re.sub(r"```(?:[a-zA-Z_0-9]*)\n(.*?)```", r"\1", text, flags=re.DOTALL)
+    # Parse the JSON and extract the program.
+    try:
+        import json
+        data = json.loads(json_text, strict=False)
+        program = data.get("Program syntax")
 
-    # 2. Clean up "Chương trình:", "Program:", "Đáp án:", "Answer:" prefixes
-    text = re.sub(
-        r"^(?:chương\s*trình|program|đáp\s*án|answer)\s*[:\-]\s*",
-        "",
-        text,
-        flags=re.IGNORECASE | re.MULTILINE,
-    )
-
-    # 3. Parse line by line to extract valid program components
-    lines = text.split("\n")
-    valid_parts = []
-
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-
-        # Skip lines that look like backtick-formatted function lists
-        # (system-prompt leakage: "`add`, `subtract`, `multiply`...")
-        backtick_ops = re.findall(r"`([a-zA-Z_]+)`", line)
-        if len(backtick_ops) >= 2 and all(
-            op in ops for op in backtick_ops
-        ):
-            continue
-
-        # Look for operations or references
-        has_op = any(op in line.lower() for op in ops)
-        has_ref = any(f"#{i}" in line for i in range(10))
-
-        if has_op or has_ref:
-            # Find the starting index of the expression (first operation word or reference/parenthesis)
-            first_idx = len(line)
-            for op in ops:
-                idx = line.lower().find(op)
-                if idx != -1 and idx < first_idx:
-                    first_idx = idx
-
-            if first_idx == len(line):
-                # Search for any operation prefix or opening parenthesis
-                op_match = re.search(r"[a-zA-Z_0-9]+(?=\()", line)
-                if op_match:
-                    first_idx = op_match.start()
-                else:
-                    first_idx = 0
-
-            # Adjust first_idx backwards to include any leading parentheses/spaces/commas
-            while first_idx > 0 and line[first_idx - 1] in {'(', ' ', ','}:
-                if line[first_idx - 1].isalnum() or line[first_idx - 1] == '_':
-                    break
-                first_idx -= 1
-
-            part = line[first_idx:].strip()
-            part = clean_and_fix_program(part)
-            if part:
-                # We scan character by character to extract balanced chunks
-                stack = 0
-                chunk_start = 0
-                has_paren = False
-                for i, char in enumerate(part):
-                    if char == '(':
-                        stack += 1
-                        has_paren = True
-                    elif char == ')':
-                        stack -= 1
-                        has_paren = True
-                        if stack == 0:
-                            # We found a complete balanced chunk!
-                            chunk = part[chunk_start:i+1].strip()
-                            if chunk:
-                                valid_parts.append(chunk)
-                            # Now search for the next operation start after this chunk
-                            next_idx = i + 1
-                            while next_idx < len(part) and part[next_idx] in {',', ' ', '\n', '\t'}:
-                                next_idx += 1
-                            chunk_start = next_idx
-
-                # Fallback: if we didn't find any balanced paren but operation keywords are present
-                if not has_paren:
-                    valid_parts.append(part)
-
-    if valid_parts:
-        return clean_and_fix_program(", ".join(valid_parts))
-
-    # Fallback: Check if the text itself matches a program-like layout
-    if "(" in text and ")" in text:
-        return clean_and_fix_program(text.strip())
+        if program and isinstance(program, str):
+            # Clean up potential markdown backticks or extra whitespace.
+            cleaned_program = program.strip().strip("`").strip()
+            return clean_and_fix_program(cleaned_program)
+    except (json.JSONDecodeError, AttributeError):
+        # Fail gracefully if JSON is malformed or program key is missing.
+        return None
 
     return None
 
