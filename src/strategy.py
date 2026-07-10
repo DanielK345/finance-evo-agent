@@ -400,10 +400,8 @@ def make_seed_strategy() -> Strategy:
     Build the iteration-0 baseline strategy: program generation prompt.
     """
     template = (
-        "Bạn là một chuyên gia phân tích tài chính. "
-        "Đầu tiên, hãy suy nghĩ từng bước bên trong thẻ <think>...</think> để phân tích câu hỏi. "
-        "Sau đó, trên một dòng mới, trả về chương trình DSL cuối cùng, bắt đầu bằng `PROGRAM:`. "
-        "KHÔNG thêm bất kỳ văn bản nào khác sau dòng PROGRAM.\n\n"
+        "Bạn là một chuyên gia tài chính. Nhiệm vụ của bạn là đọc một đoạn văn bản và trả lời câu hỏi bằng cách tạo ra một chương trình toán học ngắn gọn.\n"
+        "Hãy tuân thủ nghiêm ngặt các quy tắc và cú pháp được cung cấp.\n\n"
         "{few_shot_block}"
         "Bối cảnh:\n{passage}\n\n"
         "Câu hỏi: {question}"
@@ -412,30 +410,30 @@ def make_seed_strategy() -> Strategy:
         passage="Năm 2020, doanh thu đạt 11.228 tỷ đồng. Cho năm 2021, chúng tôi dự phóng doanh thu là 11.565 tỷ đồng, tăng 3% so với cùng kỳ năm trước.",
         question="Tính doanh thu dự phóng cho năm 2021 dựa trên doanh thu năm 2020 và tỷ lệ tăng trưởng.",
         answer="multiply(11228, 1.03)",
-        reasoning="<think>Doanh thu năm 2020 là 11.228 tỷ. Tăng trưởng dự kiến là 3%, tức là nhân với 1.03. Vậy phép tính là multiply(11228, 1.03).</think>\nPROGRAM: multiply(11228, 1.03)",
+        reasoning="PROGRAM: multiply(11228, 1.03)",
     )
     ex2 = FewShotExample(
-        passage="Công ty Cổ phần Sữa Việt Nam (Vinamilk) công bố doanh thu quý 1 năm 2023 đạt 15.000 tỷ đồng, trong khi cùng kỳ năm 2022 doanh thu là 14.500 tỷ đồng. Lợi nhuận sau thuế của quý 1 2023 là 2.500 tỷ đồng.",
-        question="Tính tốc độ tăng trưởng doanh thu của Vinamilk trong quý 1 năm 2023 so với cùng kỳ năm trước.",
-        answer="subtract(15000, 14500), divide(#0, 14500)",
-        reasoning="<think>Để tính tốc độ tăng trưởng, trước tiên tôi cần tìm chênh lệch doanh thu giữa hai kỳ: 15.000 (Q1 2023) - 14.500 (Q1 2022). Sau đó, tôi lấy kết quả chênh lệch chia cho doanh thu của kỳ gốc (Q1 2022). Chương trình sẽ có hai bước: subtract(15000, 14500) và sau đó divide(#0, 14500).</think>\nPROGRAM: subtract(15000, 14500), divide(#0, 14500)",
+        passage="Cổ tức tiền mặt năm 2022 là 600 đồng/cp và năm 2023 là 1.200 đồng/cp.",
+        question="Tổng cổ tức tiền mặt trên mỗi cổ phiếu cho năm 2022 và 2023 là bao nhiêu?",
+        answer="add(600, 1200)",
+        reasoning="PROGRAM: add(600, 1200)",
     )
     ex3 = FewShotExample(
         passage="Bảng tóm tắt kết quả kinh doanh:\n| | 2020 | 2021 | 2022 |\n|---|---|---|---|\n| Doanh thu | 1,155 | 1,234 | 1,567 |\n| Lợi nhuận | 155 | 182 | 210 |",
         question="Tổng lợi nhuận từ năm 2020 đến 2022 là bao nhiêu?",
         answer="table_sum(Lợi nhuận, none)",
-        reasoning="<think>Câu hỏi yêu cầu tính tổng lợi nhuận từ bảng. Tôi sẽ sử dụng hàm table_sum trên cột 'Lợi nhuận' mà không có điều kiện lọc.</think>\nPROGRAM: table_sum(Lợi nhuận, none)",
+        reasoning="PROGRAM: table_sum(Lợi nhuận, none)",
     )
     ex4 = FewShotExample(
-        passage="Lợi nhuận của công ty trong ba năm 2020, 2021, và 2022 lần lượt là 150 tỷ, 175 tỷ, và 200 tỷ đồng.",
-        question="Tính lợi nhuận trung bình của công ty trong giai đoạn 2020-2022.",
-        answer="add(150, 175), add(#0, 200), divide(#1, 3)",
-        reasoning="<think>Để tính lợi nhuận trung bình, trước tiên tôi cần cộng lợi nhuận của cả 3 năm: 150, 175, và 200. Sau đó, tôi sẽ chia tổng này cho số năm, là 3. Chương trình sẽ có 3 bước: cộng hai số đầu, cộng số thứ ba, và cuối cùng là chia cho 3.</think>\nPROGRAM: add(150, 175), add(#0, 200), divide(#1, 3)",
+        passage="Báo cáo tài chính cho thấy tổng tài sản của công ty là 10.000 tỷ đồng và tổng nợ phải trả là 4.000 tỷ đồng.",
+        question="Tính vốn chủ sở hữu của công ty.",
+        answer="subtract(10000, 4000)",
+        reasoning="PROGRAM: subtract(10000, 4000)",
     )
     return Strategy(
         id=str(uuid.uuid4()),
         prompt_template=template,
-        cot_format=CoTFormat.STEPBYSTEP,
+        cot_format=CoTFormat.NONE,
         few_shot_examples=[ex1, ex2, ex3, ex4],
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),
