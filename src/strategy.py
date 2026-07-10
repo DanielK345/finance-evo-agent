@@ -413,10 +413,10 @@ def make_seed_strategy() -> Strategy:
         reasoning="PROGRAM: multiply(11228, 1.03)",
     )
     ex2 = FewShotExample(
-        passage="Cổ tức tiền mặt năm 2022 là 600 đồng/cp và năm 2023 là 1.200 đồng/cp.",
-        question="Tổng cổ tức tiền mặt trên mỗi cổ phiếu cho năm 2022 và 2023 là bao nhiêu?",
-        answer="add(600, 1200)",
-        reasoning="PROGRAM: add(600, 1200)",
+        passage="Công ty Cổ phần Sữa Việt Nam (Vinamilk) công bố doanh thu quý 1 năm 2023 đạt 15.000 tỷ đồng, trong khi cùng kỳ năm 2022 doanh thu là 14.500 tỷ đồng. Lợi nhuận sau thuế của quý 1 2023 là 2.500 tỷ đồng.",
+        question="Tính tốc độ tăng trưởng doanh thu của Vinamilk trong quý 1 năm 2023 so với cùng kỳ năm trước.",
+        answer="subtract(15000, 14500), divide(#0, 14500)",
+        reasoning="PROGRAM: subtract(15000, 14500), divide(#0, 14500)",
     )
     ex3 = FewShotExample(
         passage="Bảng tóm tắt kết quả kinh doanh:\n| | 2020 | 2021 | 2022 |\n|---|---|---|---|\n| Doanh thu | 1,155 | 1,234 | 1,567 |\n| Lợi nhuận | 155 | 182 | 210 |",
@@ -425,10 +425,10 @@ def make_seed_strategy() -> Strategy:
         reasoning="PROGRAM: table_sum(Lợi nhuận, none)",
     )
     ex4 = FewShotExample(
-        passage="Báo cáo tài chính cho thấy tổng tài sản của công ty là 10.000 tỷ đồng và tổng nợ phải trả là 4.000 tỷ đồng.",
-        question="Tính vốn chủ sở hữu của công ty.",
-        answer="subtract(10000, 4000)",
-        reasoning="PROGRAM: subtract(10000, 4000)",
+        passage="Lợi nhuận của công ty trong ba năm 2020, 2021, và 2022 lần lượt là 150 tỷ, 175 tỷ, và 200 tỷ đồng.",
+        question="Tính lợi nhuận trung bình của công ty trong giai đoạn 2020-2022.",
+        answer="add(150, 175), add(#0, 200), divide(#1, 3)",
+        reasoning="PROGRAM: add(150, 175), add(#0, 200), divide(#1, 3)",
     )
     return Strategy(
         id=str(uuid.uuid4()),
