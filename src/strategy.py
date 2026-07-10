@@ -427,10 +427,10 @@ def make_seed_strategy() -> Strategy:
         reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tính tổng trên hàng '  - Chi phí quảng cáo'. Cần chú ý khoảng trắng ở đầu để khớp chính xác.\n**2. Formulate Plan:** Sử dụng hàm table_sum trên hàng này để tính tổng.\n**3. Construct Program:** table_sum(  - Chi phí quảng cáo, none).\n</think>\n{\n  \"Reasoning\": \"Sử dụng hàm table_sum để tính tổng trên hàng con 'Chi phí quảng cáo', bao gồm cả khoảng trắng đầu dòng để khớp chính xác.\",\n  \"Program syntax\": \"table_sum(  - Chi phí quảng cáo, none)\",\n  \"Numerical result\": \"180\"\n}",
     )
     ex5 = FewShotExample(
-        passage="Bảng lợi nhuận:\n| | 2020 | 2021 | 2022 |\n|---|---|---|---|\n| Lợi nhuận ròng | 150 | 120 | 200 |",
-        question="Tính chênh lệch giữa lợi nhuận ròng cao nhất và thấp nhất trong giai đoạn 2020-2022.",
-        answer="table_max(Lợi nhuận ròng, none), table_min(Lợi nhuận ròng, none), subtract(#0, #1)",
-        reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tìm giá trị lớn nhất và nhỏ nhất trên hàng 'Lợi nhuận ròng' của bảng.\n**2. Formulate Plan:** Đầu tiên, dùng table_max để tìm số lớn nhất. Sau đó, dùng table_min để tìm số nhỏ nhất. Cuối cùng, dùng subtract để lấy kết quả của bước đầu trừ đi kết quả của bước hai.\n**3. Construct Program:** table_max(Lợi nhuận ròng, none), table_min(Lợi nhuận ròng, none), subtract(#0, #1).\n</think>\n{\n  \"Reasoning\": \"Tìm giá trị lớn nhất và nhỏ nhất của hàng 'Lợi nhuận ròng' bằng hàm table_max và table_min, sau đó dùng subtract để tính chênh lệch.\",\n  \"Program syntax\": \"table_max(Lợi nhuận ròng, none), table_min(Lợi nhuận ròng, none), subtract(#0, #1)\",\n  \"Numerical result\": \"80\"\n}",
+        passage="Báo cáo tài chính của công ty PVT:\n| (Tỷ đồng) | FY 2018 | FY 2019 |\n|---|---|---|\n| Doanh thu | 7523 | 7758 |\n| Lợi nhuận | 780 | 821 |",
+        question="Doanh thu của PVT trong năm 2019 tăng trưởng so với năm 2018 là bao nhiêu phần trăm?",
+        answer="subtract(7758, 7523), divide(#0, 7523)",
+        reasoning="<think>\n**1. Identify Key Numbers:** Câu hỏi yêu cầu tính tăng trưởng doanh thu từ 2018 đến 2019. Tôi cần tìm hàng 'Doanh thu' trong bảng. Từ hàng đó, tôi sẽ trích xuất giá trị cho cột 'FY 2019' (7758) và cột 'FY 2018' (7523).\n**2. Formulate Plan:** Tốc độ tăng trưởng = (hiện tại - quá khứ) / quá khứ. Đầu tiên, trừ giá trị 2018 khỏi giá trị 2019. Sau đó, chia kết quả cho giá trị 2018.\n**3. Construct Program:** subtract(7758, 7523), divide(#0, 7523).\n</think>\n{\n  \"Reasoning\": \"Trích xuất trực tiếp doanh thu 2019 và 2018 từ bảng, sau đó tính tốc độ tăng trưởng.\",\n  \"Program syntax\": \"subtract(7758, 7523), divide(#0, 7523)\",\n  \"Numerical result\": \"0.03123\"\n}",
     )
     return Strategy(
         id=str(uuid.uuid4()),
