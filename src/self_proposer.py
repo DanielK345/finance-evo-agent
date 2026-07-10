@@ -191,6 +191,7 @@ def _build_propose_message(history: StrategyHistory, parent_strategy_id: Optiona
         f"Hãy đề xuất một chiến lược mới bằng cách thay đổi/tối ưu trực tiếp từ chiến lược gốc (Parent Strategy: {parent_strategy.id[:8] if parent_strategy else 'None'}). "
         f"Nếu chiến lược gốc đang cho kết quả tốt hơn chiến lược gần nhất, hãy giữ nguyên phần tốt và chỉ thay đổi một hoặc hai hướng dẫn nhỏ. "
         f"Giữ trọng tâm vào việc trích xuất số chính xác, chọn phép toán đúng, và trả về DUY NHẤT một PROGRAM DSL hợp lệ. "
+        f"Trong giả thuyết mới, hãy đặc biệt xem xét cách làm cho khối `<think>` trở nên tập trung và hiệu quả hơn, cải thiện luồng logic của các bước suy luận. "
         f"Đề xuất cho iteration {next_iter}."
     )
     return "\n".join(lines)
