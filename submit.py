@@ -28,6 +28,26 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(na
 logger = logging.getLogger(__name__)
 
 
+def _format_table(table: list[list[str]]) -> str:
+    """Format a 2D list of strings into a markdown table."""
+    if not table or not table[0]:
+        return ""
+
+    header = table[0]
+    num_columns = len(header)
+
+    lines = []
+    lines.append("| " + " | ".join(header) + " |")
+    lines.append("|" + "---|" * num_columns)
+
+    for row_data in table[1:]:
+        # Pad row if it's shorter than header to avoid table rendering issues
+        padded_row = row_data + [""] * (num_columns - len(row_data))
+        lines.append("| " + " | ".join(padded_row) + " |")
+
+    return "\n".join(lines)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="EvoAgent: Generate Kaggle test set submission using the best evolved strategy.",
@@ -125,8 +145,27 @@ def main() -> None:
     logger.info("Generating prompts for %d test questions...", len(test_dataset))
     from tqdm import tqdm
     prompts = []
+    test_items = []
     for row in tqdm(test_dataset, desc="Generating prompts"):
-        user_message = build_prompt(strategy, row["context"], row["question"])
+        pre_text = row.get("pre_text", [])
+        post_text = row.get("post_text", [])
+        table = row.get("table", [])
+        table_markdown = _format_table(table)
+        
+        passage_parts = []
+        if pre_text:
+            passage_parts.extend(pre_text)
+        if table_markdown:
+            passage_parts.append(table_markdown)
+        if post_text:
+            passage_parts.extend(post_text)
+        
+        passage = "\n".join(passage_parts)
+        
+        qa_block = row.get("qa", {})
+        question = qa_block.get("question", "")
+
+        user_message = build_prompt(strategy, passage, question)
         formatted_prompt = model.format_prompt(
             system_message=(
                 "Bạn là một trợ lý AI chuyên phân tích tài chính tiếng Việt. "
@@ -136,6 +175,7 @@ def main() -> None:
             enable_thinking=(strategy.cot_format != CoTFormat.NONE),
         )
         prompts.append(formatted_prompt)
+        test_items.append({"row": row, "question": question})
 
     # TODO: Set appropriate max generation bounds
     model.max_new_tokens = 4096 if strategy.cot_format != CoTFormat.NONE else 256
@@ -158,7 +198,9 @@ def main() -> None:
         writer = csv.writer(f)
         writer.writerow(["id", "Usage", "predicted_value"])
 
-        for row, raw_out in tqdm(zip(test_dataset, raw_outputs), total=len(test_dataset), desc="Saving predictions"):
+        for item, raw_out in tqdm(zip(test_items, raw_outputs), total=len(test_dataset), desc="Saving predictions"):
+            row = item["row"]
+            question = item["question"]
             pred_program = raw_out.predicted_answer
             
             # Execute the program to get executed value
@@ -173,7 +215,7 @@ def main() -> None:
             
             debug_records.append({
                 "id": row["id"],
-                "question": row["question"],
+                "question": question,
                 "raw_output": raw_out.raw_output,
                 "program": pred_program,
                 "predicted_value": pred_val
