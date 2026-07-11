@@ -25,7 +25,7 @@ After this command completes, you should have a file named `evolution_proof.json
 
 ## Step 2: Extract the Best Strategy
 
-The `evolution_proof.json` file contains every strategy from your run, but for submission, you only need the single best one (i.e., the one with the highest `dev_accuracy`).
+The `history.jsonl` file inside the downloaded `runs/exp_self` directory contains a full record of every strategy from your run. For submission, you need to find the single best one (i.e., the one with the highest `dev_accuracy`).
 
 The `extract_best_strategy.py` script automates this process. Run it from your terminal:
 
@@ -34,13 +34,13 @@ python extract_best_strategy.py
 ```
 
 This command will:
-- Read `evolution_proof.json`.
+- Read `runs/exp_self/history.jsonl` by default.
 - Find the strategy with the highest `dev_accuracy`.
 - Save this single strategy to a new file named `best_strategy.json`.
 
 You can customize the input and output filenames if needed:
 ```bash
-python extract_best_strategy.py --proof-file /path/to/your/evolution_proof.json --output-file my_best_strategy.json
+python extract_best_strategy.py --history-file /path/to/your/history.jsonl --output-file my_best_strategy.json
 ```
 
 ---

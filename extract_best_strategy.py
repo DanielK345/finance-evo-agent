@@ -1,6 +1,6 @@
 """
 extract_best_strategy.py - A utility to extract the best-performing strategy
-from an evolution_proof.json file.
+from a history.jsonl file.
 """
 
 import argparse
@@ -12,13 +12,13 @@ def main():
     Main function to find and save the best strategy.
     """
     parser = argparse.ArgumentParser(
-        description="Extract the best performing strategy from an evolution_proof.json file."
+        description="Extract the best performing strategy from a history.jsonl file."
     )
     parser.add_argument(
-        "--proof-file",
+        "--history-file",
         type=Path,
-        default=Path("evolution_proof.json"),
-        help="Path to the evolution_proof.json file.",
+        default=Path("runs/exp_self/history.jsonl"),
+        help="Path to the history.jsonl file from an EvoAgent run.",
     )
     parser.add_argument(
         "--output-file",
@@ -28,18 +28,24 @@ def main():
     )
     args = parser.parse_args()
 
-    if not args.proof_file.exists():
-        print(f"Error: Proof file not found at '{args.proof_file}'. "
-              "Please run 'modal run run_modal.py::get_proof' first.")
+    if not args.history_file.exists():
+        print(f"Error: History file not found at '{args.history_file}'. "
+              "Please run 'modal run run_modal.py::get_proof' first to download the runs/exp_self directory.")
         return
 
-    print(f"Loading proof file from '{args.proof_file}'...")
-    with args.proof_file.open("r", encoding="utf-8") as f:
-        proof_data = json.load(f)
+    print(f"Loading history file from '{args.history_file}'...")
+    strategies = []
+    with args.history_file.open("r", encoding="utf-8") as f:
+        for line in f:
+            try:
+                record = json.loads(line)
+                if record.get("record_type") == "strategy":
+                    strategies.append(record["data"])
+            except json.JSONDecodeError:
+                print(f"Warning: Skipping malformed JSON line: {line.strip()}")
 
-    strategies = proof_data.get("strategies")
     if not strategies:
-        print("Error: No 'strategies' found in the proof file.")
+        print("Error: No 'strategy' records found in the history file.")
         return
 
     # Find the strategy with the highest dev_accuracy, skipping any without a score
