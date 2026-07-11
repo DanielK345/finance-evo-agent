@@ -15,4 +15,7 @@ tqdm>=4.66.0
 # the GPU PyTorch stack, Transformers/tokenizer runtime, and CUDA libraries.
 
 # For local execution on Linux/macOS with a compatible GPU:
+# The 'sglang' package is not compatible with Windows and will be skipped
+# during installation on that platform. The core inference logic that
+# depends on sglang is intended to be run via Modal in a Linux cloud environment.
 sglang==0.5.13; sys_platform != "win32"
