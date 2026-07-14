@@ -319,13 +319,14 @@ def smoke():
     secrets=[modal.Secret.from_name("huggingface")],
     volumes={"/runs": volume},
 )
-def run_submit(strategy_path: str, output_file: str = "/runs/submission.csv", limit: int = None):
+def run_submit(strategy_filename: str, output_file: str = "/runs/submission.csv", limit: int = None):
     """Generate Kaggle test submission from a strategy."""
     import os
     import subprocess
     import sys
     from pathlib import Path
 
+    strategy_path = f"/runs/exp_self/{strategy_filename}"
     print(f"Checking for strategy file: {strategy_path}")
     strategy_file = Path(strategy_path)
     if not strategy_file.is_file():
@@ -380,15 +381,14 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
     from pathlib import Path
 
     strategy_filename = Path(strategy_path).name
-    remote_strategy_path = f"/runs/exp_self/{strategy_filename}"
 
     if not output_file.startswith("/"):
         remote_output = f"/runs/{output_file}"
     else:
         remote_output = output_file
 
-    print(f"Generating test set predictions on Modal via strategy: {remote_strategy_path}...")
-    run_submit.remote(remote_strategy_path, remote_output, limit)
+    print(f"Generating test set predictions on Modal via strategy file: {strategy_filename}...")
+    run_submit.remote(strategy_filename, remote_output, limit)
 
     # 1. Determine volume-relative path and local output path
     if remote_output.startswith("/runs/"):
