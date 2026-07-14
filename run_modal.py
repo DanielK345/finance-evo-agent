@@ -323,6 +323,32 @@ def run_submit(strategy_path: str, output_file: str = "/runs/submission.csv", li
     """Generate Kaggle test submission from a strategy."""
     import os
     import subprocess
+    import sys
+    from pathlib import Path
+
+    print(f"Checking for strategy file: {strategy_path}")
+    strategy_file = Path(strategy_path)
+    if not strategy_file.is_file():
+        print(f"ERROR: Strategy file not found at '{strategy_path}'.")
+        
+        parent_dir = strategy_file.parent
+        if parent_dir.exists():
+            print(f"Contents of parent directory '{parent_dir}':")
+            try:
+                contents = list(parent_dir.iterdir())
+                if contents:
+                    for item in contents:
+                        print(f"  - {item.name}")
+                else:
+                    print("  (empty)")
+            except Exception as e:
+                print(f"  Could not list contents: {e}")
+        else:
+            print(f"Parent directory '{parent_dir}' does not exist.")
+
+        sys.exit(1)
+
+    print("Strategy file found. Proceeding with submission script.")
     os.chdir("/evoagent")
 
     # Set environment to disable progress bars from libraries like datasets
