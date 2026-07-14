@@ -251,7 +251,7 @@ def main() -> None:
     # ----------------------------------------------------------------
     # Load model
     # ----------------------------------------------------------------
-    from src.model import QwenInference
+    from src.model.main import QwenInference
 
     logger.info("Initialising QwenInference with model '%s'…", args.model)
     print(f"Initialising QwenInference with model '{args.model}'…")
@@ -272,8 +272,8 @@ def main() -> None:
     # ----------------------------------------------------------------
     # Run EvoAgent / Smoke Test
     # ----------------------------------------------------------------
-    from src.harness import run_smoke_test, run_evoagent
-    from src.strategy import make_seed_strategy
+    from src.harness.main import run_smoke_test, run_evoagent
+    from src.strategy.helpers import make_seed_strategy
 
     if args.smoke_test:
         logger.info("Running pre-flight smoke test on seed strategy...")
