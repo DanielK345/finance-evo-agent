@@ -309,7 +309,7 @@ def main() -> None:
     # Post-run analysis
     # ----------------------------------------------------------------
     if not args.skip_analysis:
-        from src.analysis import (
+        from src.analysis.main import (
             compute_strategy_diversity,
             failure_mode_report,
             plot_learning_curve,
