@@ -379,13 +379,16 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
     import shutil
     from pathlib import Path
 
+    strategy_filename = Path(strategy_path).name
+    remote_strategy_path = f"/runs/exp_self/{strategy_filename}"
+
     if not output_file.startswith("/"):
         remote_output = f"/runs/{output_file}"
     else:
         remote_output = output_file
 
-    print(f"Generating test set predictions on Modal via strategy: {strategy_path}...")
-    run_submit.remote(strategy_path, remote_output, limit)
+    print(f"Generating test set predictions on Modal via strategy: {remote_strategy_path}...")
+    run_submit.remote(remote_strategy_path, remote_output, limit)
 
     # 1. Determine volume-relative path and local output path
     if remote_output.startswith("/runs/"):
