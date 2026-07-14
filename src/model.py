@@ -206,9 +206,9 @@ class QwenInference:
         """
         Validate and optionally repair a generated DSL program if it's invalid.
         """
-        from src.self_proposer import _is_valid_dsl_program
+        from src.proposer.helpers import is_valid_dsl_program
 
-        if not program or _is_valid_dsl_program(program):
+        if not program or is_valid_dsl_program(program):
             return program
 
         logger.debug("Attempting to repair invalid program: %s", program)
@@ -237,7 +237,7 @@ class QwenInference:
         raw_repaired = self.generate_text(prompt, max_new_tokens=128, temperature=0.0)
         repaired_program = extract_answer(raw_repaired)
 
-        if repaired_program and _is_valid_dsl_program(repaired_program):
+        if repaired_program and is_valid_dsl_program(repaired_program):
             logger.debug("Successfully repaired program to: %s", repaired_program)
             return repaired_program
         else:

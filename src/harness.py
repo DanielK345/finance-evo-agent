@@ -23,8 +23,8 @@ from tqdm import tqdm
 
 from src.executor import EvalResult, evaluate, classify_question_type, TokenBudget
 from src.model import QwenInference
-from src.self_proposer import propose_self
-from src.self_reflector import reflect_self
+from src.proposer.main import propose_self
+from src.reflector.main import reflect_self
 from src.strategy import (
     CoTFormat,
     Strategy,
