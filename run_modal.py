@@ -15,7 +15,7 @@ image = (
     .add_local_dir(
         ".",
         remote_path="/evoagent",
-        ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders"]
+        ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders", "linux_venv*"]
     )
 )
 
