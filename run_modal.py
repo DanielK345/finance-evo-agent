@@ -76,7 +76,7 @@ def run():
     # Generate evolution_proof.json
     import sys
     sys.path.insert(0, "/evoagent")
-    from src.strategy import StrategyHistory
+    from src.strategy.main import StrategyHistory
     from pathlib import Path
     import json
     

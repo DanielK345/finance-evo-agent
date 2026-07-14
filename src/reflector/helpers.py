@@ -4,7 +4,7 @@ reflector/helpers.py - Helper functions for the reflector.
 from __future__ import annotations
 import logging
 
-from src.executor import EvalResult
+from src.executor.models import EvalResult
 from src.strategy.models import Strategy, CoTFormat
 
 logger = logging.getLogger(__name__)

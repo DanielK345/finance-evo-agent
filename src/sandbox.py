@@ -3,7 +3,7 @@ sandbox.py — Stage 0: Run a single zero-shot prediction and evaluate baseline 
 """
 
 from src.data import load_data_splits
-from src.model import QwenInference
+from src.model.main import QwenInference
 
 # Globally cached model instance to prevent duplicate engine initialization
 _cached_model = None
@@ -18,8 +18,8 @@ def get_model(model_name: str) -> QwenInference:
 
 def is_program_correct(pred_raw: str, gold: str, table: list[list[str]], exe_ans: str) -> bool:
     """Verify if a generated program is correct by exact match or executed value match."""
-    from src.model import extract_answer
-    from src.evaluator import evaluate_program
+    from src.model.helpers import extract_answer
+    from src.evaluator.main import evaluate_program
     
     extracted = extract_answer(pred_raw)
     if not extracted:
@@ -124,7 +124,7 @@ def run_sandbox_accuracy_check(model: QwenInference, dev_size: int = 50) -> dict
             num_correct += 1
         
         # Extract the predicted program from raw output
-        from src.model import extract_answer
+        from src.model.helpers import extract_answer
         predicted_program = extract_answer(res.raw_output)
             
         samples.append({

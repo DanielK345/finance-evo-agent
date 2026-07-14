@@ -18,10 +18,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.resolve()))
 
 from src.data import load_dataset
-from src.executor import build_prompt
-from src.evaluator import evaluate_program
-from src.model import QwenInference, extract_answer
-from src.strategy import Strategy, CoTFormat
+from src.executor.prompts import build_prompt
+from src.evaluator.main import evaluate_program
+from src.model.main import QwenInference
+from src.model.helpers import extract_answer
+from src.strategy.models import Strategy, CoTFormat
 from format_submission import clean_prediction_value
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")

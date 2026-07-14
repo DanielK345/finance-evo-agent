@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from src.model import extract_answer
+from src.model.helpers import extract_answer
 from src.strategy.main import StrategyHistory
 from src.strategy.models import CoTFormat, FewShotExample
 
@@ -168,7 +168,7 @@ def generate_few_shot_reasoning(
     """
     Generate a full CoT-style response for a programmatic few-shot example.
     """
-    from src.executor import normalize_program as _norm
+    from src.executor.helpers import normalize_program as _norm
 
     gold_norm = _norm(program)
 

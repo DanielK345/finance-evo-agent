@@ -9,7 +9,7 @@ import uuid
 from typing import Optional
 from datasets import Dataset
 
-from src.executor import classify_question_type
+from src.executor.helpers import classify_question_type
 from src.strategy.main import StrategyHistory
 from src.strategy.models import (
     CoTFormat,

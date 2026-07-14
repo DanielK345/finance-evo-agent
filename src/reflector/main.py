@@ -6,7 +6,7 @@ import json
 import logging
 import re
 
-from src.executor import EvalResult
+from src.executor.models import EvalResult
 from src.strategy.models import Reflection, Strategy
 
 from .models import ReflectionSchema
