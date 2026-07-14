@@ -324,6 +324,11 @@ def run_submit(strategy_path: str, output_file: str = "/runs/submission.csv", li
     import os
     import subprocess
     os.chdir("/evoagent")
+
+    # Set environment to disable progress bars from libraries like datasets
+    env = os.environ.copy()
+    env["HF_DATASETS_DISABLE_PROGRESS_BARS"] = "1"
+
     cmd = [
         "python", "submit.py",
         "--strategy-path", strategy_path,
@@ -336,6 +341,7 @@ def run_submit(strategy_path: str, output_file: str = "/runs/submission.csv", li
     subprocess.run(
         cmd,
         check=True,
+        env=env,
     )
     volume.commit()
 
