@@ -146,7 +146,7 @@ def main() -> None:
     from tqdm import tqdm
     prompts = []
     test_items = []
-    for row in tqdm(test_dataset, desc="Generating prompts"):
+    for row in tqdm(test_dataset, desc="Generating prompts", ascii=True):
         pre_text = row.get("pre_text", [])
         post_text = row.get("post_text", [])
         table = row.get("table", [])
@@ -181,7 +181,7 @@ def main() -> None:
     model.max_new_tokens = 4096 if strategy.cot_format != CoTFormat.NONE else 256
 
     logger.info("Running batch inference on test set...")
-    with tqdm(total=len(prompts), desc="Running inference") as pbar:
+    with tqdm(total=len(prompts), desc="Running inference", ascii=True) as pbar:
         raw_outputs = model.generate_batch(
             prompts,
             cot_format=(strategy.cot_format != CoTFormat.NONE)
@@ -198,7 +198,7 @@ def main() -> None:
         writer = csv.writer(f)
         writer.writerow(["id", "Usage", "predicted_value"])
 
-        for item, raw_out in tqdm(zip(test_items, raw_outputs), total=len(test_dataset), desc="Saving predictions"):
+        for item, raw_out in tqdm(zip(test_items, raw_outputs), total=len(test_dataset), desc="Saving predictions", ascii=True):
             row = item["row"]
             question = item["question"]
             pred_program = raw_out.predicted_answer
