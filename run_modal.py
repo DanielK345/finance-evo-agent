@@ -326,6 +326,11 @@ def run_submit(strategy_volume_path: str, output_file: str = "/runs/submission.c
     import sys
     from pathlib import Path
 
+    # Normalize the path to be relative to /runs, handling various user inputs
+    if strategy_volume_path.startswith("/runs/"):
+        strategy_volume_path = strategy_volume_path[len("/runs/"):]
+    elif strategy_volume_path.startswith("runs/"):
+        strategy_volume_path = strategy_volume_path[len("runs/"):]
     strategy_path = f"/runs/{strategy_volume_path}"
     print(f"Checking for strategy file: {strategy_path}")
     strategy_file = Path(strategy_path)
