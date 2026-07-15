@@ -38,3 +38,6 @@ wandb/
 .vscode/
 .DS_Store
 Thumbs.db
+.aider.*
+highlights.json
+linux_venv
