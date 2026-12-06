@@ -12,6 +12,7 @@ from tqdm import tqdm
 
 from src.model.main import QwenInference
 from src.model.helpers import extract_answer
+from src.proposer.helpers import is_valid_dsl_program
 from src.strategy.models import CoTFormat, Strategy
 
 from .models import EvalResult, QuestionResult
@@ -120,7 +121,9 @@ def evaluate(
         generation = next(gen_iter)
         predicted = generation.predicted_answer or extract_answer(generation.raw_output)
 
-        if predicted:
+        # Only invalid programs need the (LLM-backed) repair pass; valid ones
+        # would be returned unchanged anyway.
+        if predicted and not is_valid_dsl_program(predicted):
             predicted = model.repair_program(predicted)
 
         total_input_tokens += generation.input_tokens

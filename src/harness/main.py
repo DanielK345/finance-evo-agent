@@ -105,7 +105,8 @@ def run_evoagent(
       2. Set model.max_new_tokens dynamically (4096 if CoT, 256 if direct).
       3. Evaluate on train subset (curriculum or slice) and dev split.
       4. Accumulate token usage in TokenBudget.
-      5. Reflect on errors (except on the last iteration T-1).
+      5. Reflect on train-split errors (except on the last iteration T-1);
+         dev is reserved for parent selection.
       6. Append/save strategies, evaluations, and reflections to the history file.
     """
     output_dir = Path(output_dir)
@@ -208,10 +209,14 @@ def run_evoagent(
         _save_eval_result(train_result, output_dir, iteration, "train")
         _save_eval_result(dev_result, output_dir, iteration, "dev")
         
-        # 5. Reflect on errors (except last iteration)
+        # 5. Reflect on errors (except last iteration).
+        # Reflect on TRAIN failures only: dev is the selection set (best-parent / AFO),
+        # so feeding dev failures into the proposer would bias dev accuracy upward.
         if iteration < T - 1:
-            logger.info("Reflecting on errors...")
-            reflection, meta_tokens = reflect_self(strategy, dev_result, model, progressive_reflections)
+            logger.info("Reflecting on train errors...")
+            reflection, meta_tokens = reflect_self(
+                strategy, train_result, model, progressive=progressive_reflections
+            )
             budget.add_meta(meta_tokens)
             history.append_reflection(reflection)
             _save_reflection_json(reflection, output_dir, iteration)
