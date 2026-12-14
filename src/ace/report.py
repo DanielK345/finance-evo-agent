@@ -37,6 +37,15 @@ def _pct(x: Optional[float]) -> str:
     return "—" if x is None else f"{100 * x:.2f}"
 
 
+def _duration(seconds: float) -> str:
+    seconds = seconds or 0
+    if seconds < 120:
+        return f"{seconds:.0f} s"
+    if seconds < 7200:
+        return f"{seconds / 60:.1f} min"
+    return f"{seconds / 3600:.2f} h"
+
+
 def render_report(proof: dict) -> str:
     lines = [
         f"# EvoACE run report — {proof.get('run_name', '')} (variant {proof.get('variant')}, seed {proof.get('seed')})",
@@ -44,7 +53,7 @@ def render_report(proof: dict) -> str:
         f"- Status: **{proof.get('status')}**",
         f"- Model: `{proof.get('model')}` on {proof.get('gpu') or 'unknown GPU'}; reflector: `{proof.get('reflector_backend')}`",
         f"- Commit: `{proof.get('commit')}`; config hash `{proof.get('config_hash')}`",
-        f"- Wall time: {proof.get('wall_seconds', 0) / 60:.1f} min",
+        f"- Wall time: {_duration(proof.get('wall_seconds', 0))}",
         "",
         "## Dev results (selection set) vs empty-playbook control",
         "",

@@ -46,6 +46,8 @@ def test_control_variant_writes_evidence(tmp_path):
                  "iter_000_eval_dev_ctrl.json", "iter_000_strategy.json"):
         assert (out / name).exists(), name
     assert 0.0 <= proof["best"]["ctrl_ea"] <= 1.0
+    legacy = _load(out / "evolution_proof.json")
+    assert legacy["best_dev_accuracy"] == legacy["baseline_accuracy"] == proof["best"]["ctrl_ea"]
 
 
 @pytest.mark.parametrize("variant", ["B", "A"])
@@ -73,6 +75,11 @@ def test_variant_runs_and_resumes(tmp_path, variant):
     assert "McNemar" in report and "Playbook" in report
     if variant == "A":
         assert hist[1]["parent_id"] is not None
+    # the original repo's proof shape, read by the Stage 4 grader
+    legacy = _load(out / "evolution_proof.json")
+    assert legacy["status"] == "success" and legacy["best_dev_accuracy"] == proof["best"]["dev_ea"]
+    assert legacy["baseline_accuracy"] == hist[0]["ctrl_ea"] and len(legacy["history"]) == len(hist)
+    assert "finished_at" in _load(out / "manifest.json")
 
     first_wall = _load(out / "manifest.json")["wall_seconds_total"]
     again = run_evoace(str(out), seed=3, overrides=_cfg(variant))
