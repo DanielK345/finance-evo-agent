@@ -59,20 +59,11 @@ def build_few_shot_block(examples: list["FewShotExample"]) -> str:
     return "\n".join(parts)
 
 
-def build_prompt(strategy: "Strategy", passage: str, question: str) -> str:
-    """Construct the user-facing prompt for one example."""
-    few_shot_block = build_few_shot_block(strategy.few_shot_examples)
-
-    parts = [strategy.prompt_template.strip(), _DSL_BLOCK]
-    if few_shot_block:
-        parts.append(few_shot_block)
-
-    parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
-    user_message = "\n\n".join(parts)
-
-    if strategy.cot_format != "none":
-        user_message += (
-            "\n\nQuy tắc đầu ra cho mô hình lập luận (CoT):\n"
+def output_rule(cot_format) -> str:
+    """Output-format instruction appended to the question (CoT JSON or one PROGRAM: line)."""
+    if cot_format != "none":
+        return (
+            "Quy tắc đầu ra cho mô hình lập luận (CoT):\n"
             "1. Hãy trình bày quá trình lập luận và suy nghĩ thật ngắn gọn bên trong cặp thẻ <think>...</think> (tập trung hoàn toàn vào công thức toán học và các bước tính toán, KHÔNG viết dông dài hay lặp lại câu hỏi).\n"
             "2. Ngay sau thẻ đóng </think>, hãy trả về một khối JSON duy nhất chứa câu trả lời với cấu trúc và 3 khóa chính xác như sau (KHÔNG thêm bất kỳ văn bản nào bên ngoài khối JSON này):\n"
             "{\n"
@@ -83,14 +74,104 @@ def build_prompt(strategy: "Strategy", passage: str, question: str) -> str:
             '3. Trường "Program syntax" phải chứa đúng chương trình DSL, KHÔNG dùng markdown, dấu ngoặc kép, hoặc giải thích bổ sung.\n'
             "Chú ý: KHÔNG đặt khối JSON bên trong bất kỳ thẻ block code markdown nào khác, chỉ trả về khối JSON trần ngay sau </think>."
         )
-    else:
-        user_message += (
-            "\n\nChỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
-            "KHÔNG thêm giải thích, bình luận, thẻ code markdown, hay bất kỳ văn bản nào khác. "
-            "Nếu bạn không thể tạo ra chương trình DSL hợp lệ, hãy trả về EXACTLY: PROGRAM: invalid\n"
-            "Ví dụ: PROGRAM: subtract(108.50, 100), divide(#0, 100)"
-        )
+    return (
+        "Chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+        "KHÔNG thêm giải thích, bình luận, thẻ code markdown, hay bất kỳ văn bản nào khác. "
+        "Nếu bạn không thể tạo ra chương trình DSL hợp lệ, hãy trả về EXACTLY: PROGRAM: invalid\n"
+        "Ví dụ: PROGRAM: subtract(108.50, 100), divide(#0, 100)"
+    )
+
+
+def build_prompt(strategy: "Strategy", passage: str, question: str) -> str:
+    """Construct the user-facing prompt for one example."""
+    few_shot_block = build_few_shot_block(strategy.few_shot_examples)
+
+    parts = [strategy.prompt_template.strip(), _DSL_BLOCK]
+    if few_shot_block:
+        parts.append(few_shot_block)
+
+    parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
+    user_message = "\n\n".join(parts)
+    user_message += "\n\n" + output_rule(strategy.cot_format)
     return user_message
 
 
-__all__ = ["_SYSTEM_MESSAGE", "_DSL_BLOCK", "build_few_shot_block", "build_prompt"]
+# ---------------------------------------------------------------------------
+# EvoACE prompt layout (docs/innovations/EVOAGENT_ACE_COMBINED.md, 4.3)
+# ---------------------------------------------------------------------------
+# Everything fixed for a scaffold goes in the system message so SGLang's radix
+# cache shares it across every question; the playbook bullets (which vary per
+# question) come in a recall turn after it; the question comes last.
+
+RECALL_QUESTION = (
+    "Trước khi vào câu hỏi chính, bạn có nhớ những chiến lược đã học được "
+    "từ các bài toán trước không?"
+)
+RECALL_ANSWER = (
+    "Đây là các chiến lược tôi đã rút ra khi giải các bài hỏi đáp tài chính tương tự. "
+    "Tôi sẽ dùng chúng như gợi ý phụ, nhưng các quy tắc trong system prompt luôn được ưu tiên.\n\n"
+    "{bullets}\n\nTôi đã sẵn sàng cho câu hỏi."
+)
+PROMOTED_HEADER = "QUY TẮC ĐÃ ĐƯỢC KIỂM CHỨNG (áp dụng cho mọi câu hỏi):"
+TRAIN_EXAMPLES_HEADER = "Các câu hỏi tương tự đã có lời giải đúng (tham khảo cách lập chương trình):"
+
+
+def build_system_message(strategy: "Strategy") -> str:
+    """System message for the EvoACE layout: role, DSL rules, scaffold instruction, promoted rules, few-shot."""
+    parts = [_SYSTEM_MESSAGE, _DSL_BLOCK.strip()]
+    instruction = strategy.prompt_template.strip()
+    if instruction:
+        parts.append(instruction)
+    promoted = [r.strip() for r in getattr(strategy, "promoted_rules", []) or [] if r.strip()]
+    if promoted:
+        parts.append(PROMOTED_HEADER + "\n" + "\n".join(f"- {r}" for r in promoted))
+    few_shot_block = build_few_shot_block(strategy.few_shot_examples)
+    if few_shot_block:
+        parts.append(few_shot_block.replace("\n---\nBây giờ hãy giải câu hỏi dưới đây:\n", "").strip())
+    return "\n\n".join(parts)
+
+
+def build_messages(
+    strategy: "Strategy",
+    passage: str,
+    question: str,
+    bullets: "list[str] | None" = None,
+    train_examples: "list[tuple[str, str]] | None" = None,
+) -> list[dict]:
+    """
+    Chat messages for one question in the EvoACE layout.
+
+    bullets: rendered playbook bullets, e.g. "[pg-00001] Khi ..., dùng ...".
+    train_examples: (question, gold_program) pairs; training-only few-shot for
+        multi-step questions. Never pass these for dev or test.
+    """
+    messages = [{"role": "system", "content": build_system_message(strategy)}]
+    if bullets:
+        messages.append({"role": "user", "content": RECALL_QUESTION})
+        messages.append(
+            {"role": "assistant", "content": RECALL_ANSWER.format(bullets="\n".join(bullets))}
+        )
+    parts = []
+    if train_examples:
+        lines = [TRAIN_EXAMPLES_HEADER]
+        for q, prog in train_examples:
+            lines.append(f"- Câu hỏi: {q}\n  Chương trình: {prog}")
+        parts.append("\n".join(lines))
+    parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
+    parts.append(output_rule(strategy.cot_format))
+    messages.append({"role": "user", "content": "\n\n".join(parts)})
+    return messages
+
+
+__all__ = [
+    "PROMOTED_HEADER",
+    "RECALL_ANSWER",
+    "RECALL_QUESTION",
+    "_DSL_BLOCK",
+    "_SYSTEM_MESSAGE",
+    "build_few_shot_block",
+    "build_messages",
+    "build_prompt",
+    "build_system_message",
+    "output_rule",
+]

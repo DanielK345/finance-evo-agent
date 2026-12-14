@@ -57,3 +57,78 @@ def make_seed_strategy() -> Strategy:
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),
     )
+
+
+# ---------------------------------------------------------------------------
+# ACE-style scaffold ported to Vietnamese (EVOAGENT_ACE_COMBINED.md, 4.4 / 4.7 C5)
+# ---------------------------------------------------------------------------
+# ACE's system prompt (7 rules, 5 patterns, worked examples) rewritten for this
+# dataset's conventions: answers are decimal ratios, constants are plain
+# literals (no const_*), there is no greater/exp, growth is written either as
+# subtract(new, old), divide(#0, old) or divide(new, old), subtract(#0, 1), and
+# ranges are table_max, table_min, subtract(#0, #1).
+
+ACE_VI_INSTRUCTION = """\
+Bạn là chuyên gia phân tích tài chính. Đọc bối cảnh (văn bản và bảng của một trang báo cáo) rồi viết một chương trình DSL để trả lời câu hỏi. Bộ thực thi sẽ tự tính toán; bạn KHÔNG tự làm phép tính.
+
+=== QUY TẮC BẮT BUỘC ===
+1. KẾT QUẢ LUÔN LÀ SỐ THẬP PHÂN, KHÔNG PHẢI PHẦN TRĂM. "X chiếm bao nhiêu phần trăm của Y" -> divide(X, Y) cho ra 0.41, KHÔNG phải 41. Không bao giờ nhân thêm 100.
+2. THỨ TỰ PHÉP TRỪ: subtract(a, b) = a - b. "Thay đổi từ năm Y1 đến năm Y2" -> subtract(giá_trị_Y2, giá_trị_Y1), kể cả khi kết quả âm. Không đảo thứ tự để tránh số âm.
+3. TĂNG TRƯỞNG: mẫu số luôn là giá trị kỳ gốc (kỳ cũ hơn): subtract(mới, cũ), divide(#0, cũ).
+4. ĐỔI ĐƠN VỊ chỉ khi câu hỏi yêu cầu đơn vị khác với số liệu (ví dụ số liệu là triệu đồng, câu hỏi hỏi tỷ đồng -> divide(x, 1000)). Nếu đã cùng đơn vị thì không đổi.
+5. HÀM BẢNG: table_max / table_min / table_sum / table_average nhận NHÃN HÀNG (cột đầu tiên), không nhận năm, và chỉ dùng khi cần tính trên CẢ hàng. Cần một ô cụ thể thì chép thẳng con số đó.
+6. KHOẢNG BIẾN ĐỘNG (chênh lệch giữa cao nhất và thấp nhất của một hàng): table_max(hàng, none), table_min(hàng, none), subtract(#0, #1).
+7. ÍT BƯỚC NHẤT và PHẲNG: không thêm bước thừa, không lồng hàm. Hằng số viết trực tiếp (1, 2, 3, 100, 1000), không dùng const_.
+
+=== MẪU NHIỀU BƯỚC ===
+A. Tăng trưởng: subtract(mới, cũ), divide(#0, cũ)   (tương đương: divide(mới, cũ), subtract(#0, 1))
+B. Trung bình của N giá trị: add(a, b), add(#0, c), divide(#1, 3)
+C. Tỷ trọng của một phần trong tổng chưa có sẵn: add(a, b), add(#0, c), divide(a, #1)
+D. Chênh lệch hai tốc độ tăng trưởng: subtract(a_mới, a_cũ), divide(#0, a_cũ), subtract(b_mới, b_cũ), divide(#2, b_cũ), subtract(#1, #3)
+E. Giá trị sau khi tăng x%: multiply(giá_trị, 1.0x)"""
+
+_ACE_VI_EXAMPLES = [
+    ("Doanh thu năm 2018 là 450 tỷ đồng, năm 2019 là 500 tỷ đồng.",
+     "Doanh thu năm 2019 tăng trưởng bao nhiêu phần trăm so với năm 2018?",
+     "subtract(500, 450), divide(#0, 450)"),
+    ("Tổng doanh thu đạt 2217.6 tỷ đồng, trong đó mảng bán lẻ đạt 911.3 tỷ đồng.",
+     "Mảng bán lẻ chiếm bao nhiêu phần trăm tổng doanh thu?",
+     "divide(911.3, 2217.6)"),
+    ("Chi phí lãi vay các năm 2019, 2020, 2021 lần lượt là 120, 135 và 142 tỷ đồng.",
+     "Tổng chi phí lãi vay trong ba năm là bao nhiêu?",
+     "add(120, 135), add(#0, 142)"),
+    ("Biên lợi nhuận ròng các năm 2019-2021 lần lượt là 29, 24 và 21 (đơn vị: %).",
+     "Biên lợi nhuận ròng trung bình giai đoạn 2019-2021 là bao nhiêu?",
+     "add(29, 24), add(#0, 21), divide(#1, 3)"),
+    ("Bảng:\n | 2019 | 2020 | 2021\nLãi ròng | 25 | 81 | 78",
+     "Lãi ròng cao nhất trong giai đoạn 2019-2021 là bao nhiêu?",
+     "table_max(Lãi ròng, none)"),
+    ("Bảng:\n | 2019 | 2020 | 2021\nBiên lợi nhuận gộp | 0.21 | 0.25 | 0.19",
+     "Khoảng biến động của biên lợi nhuận gộp trong giai đoạn này là bao nhiêu?",
+     "table_max(Biên lợi nhuận gộp, none), table_min(Biên lợi nhuận gộp, none), subtract(#0, #1)"),
+    ("Lợi nhuận hoạt động năm 2020 là 12207 tỷ đồng, năm 2021 là 17005 tỷ đồng.",
+     "Lợi nhuận hoạt động thay đổi bao nhiêu từ năm 2020 đến năm 2021?",
+     "subtract(17005, 12207)"),
+    ("Doanh thu năm 2020 đạt 11228 tỷ đồng; công ty dự kiến tăng 3% trong năm 2021.",
+     "Doanh thu dự phóng năm 2021 là bao nhiêu?",
+     "multiply(11228, 1.03)"),
+]
+
+
+def make_ace_scaffold_vi(cot_format: CoTFormat = CoTFormat.NONE) -> Strategy:
+    """
+    ACE-style scaffold in Vietnamese (control (b) in rollout step 2, and the
+    default frozen scaffold for variant B).
+
+    Direct output (one PROGRAM: line) by default: the inner loop generates many
+    times per step, and direct output costs a fraction of CoT.
+    """
+    examples = [FewShotExample(passage=p, question=q, answer=a) for p, q, a in _ACE_VI_EXAMPLES]
+    return Strategy(
+        id=str(uuid.uuid4()),
+        prompt_template=ACE_VI_INSTRUCTION,
+        cot_format=cot_format,
+        few_shot_examples=examples,
+        retrieval_config=RetrievalConfig(enabled=True),
+        metadata=StrategyMetadata(iteration=0, extra={"scaffold": "ace_vi"}),
+    )

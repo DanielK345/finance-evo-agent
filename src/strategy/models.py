@@ -26,18 +26,37 @@ class RetrievalConfig:
     enabled: whether to retrieve similar examples at inference time.
     top_k: number of retrieved examples to include.
     similarity_threshold: minimum cosine similarity to include an example.
+
+    The remaining fields configure EvoACE playbook-bullet retrieval
+    (src/ace/retrieval.py). They have defaults so strategy JSON written before
+    they existed still loads.
+
+    max_bullets: bullets injected per question (ACE: 7).
+    tier1_max / tier1_included: Tier-1 (proven) bullets kept / injected.
+    tier2_included / tier2_per_section: Tier-2 bullets injected, and the cap per section.
+    w_semantic / w_bm25 / w_value / w_fresh: scoring weights.
     """
 
     enabled: bool = False
     top_k: int = 3
     similarity_threshold: float = 0.75
+    max_bullets: int = 7
+    tier1_max: int = 5
+    tier1_included: int = 4
+    tier2_included: int = 3
+    tier2_per_section: int = 2
+    w_semantic: float = 0.35
+    w_bm25: float = 0.25
+    w_value: float = 0.20
+    w_fresh: float = 0.20
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, d: dict) -> "RetrievalConfig":
-        return cls(**d)
+        known = {f for f in cls.__dataclass_fields__}
+        return cls(**{k: v for k, v in (d or {}).items() if k in known})
 
 
 @dataclass
@@ -103,6 +122,8 @@ class Strategy:
     few_shot_examples: in-context examples prepended to the prompt.
     retrieval_config: optional retrieval-augmented generation settings.
     metadata: performance scores, lineage, and token costs.
+    promoted_rules: EvoACE playbook rules promoted into the scaffold; rendered
+        in the system message for every question (empty for plain EvoAgent).
     """
 
     id: str
@@ -111,6 +132,7 @@ class Strategy:
     few_shot_examples: list[FewShotExample]
     retrieval_config: RetrievalConfig
     metadata: StrategyMetadata
+    promoted_rules: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Automatically escape any invalid formatting curly braces."""
@@ -160,6 +182,7 @@ class Strategy:
             "few_shot_examples": [ex.to_dict() for ex in self.few_shot_examples],
             "retrieval_config": self.retrieval_config.to_dict(),
             "metadata": self.metadata.to_dict(),
+            "promoted_rules": list(self.promoted_rules),
         }
 
     @classmethod
@@ -172,6 +195,7 @@ class Strategy:
             few_shot_examples=[FewShotExample.from_dict(ex) for ex in d["few_shot_examples"]],
             retrieval_config=RetrievalConfig.from_dict(d["retrieval_config"]),
             metadata=StrategyMetadata.from_dict(d["metadata"]),
+            promoted_rules=list(d.get("promoted_rules") or []),
         )
 
     def to_json(self) -> str:
