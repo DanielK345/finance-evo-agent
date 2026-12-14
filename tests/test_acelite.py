@@ -17,6 +17,7 @@ from src.acelite.generator import Cache, Generator
 from src.acelite.model import FakeModel
 from src.acelite.playbook import Playbook
 from src.acelite.prompts import build_messages
+from src.acelite.reflector import build_prompt
 from src.acelite.retrieval import ExampleBank
 from src.acelite.train import check_rule, train_run
 from src.acelite.vinumqa_prompt import EXAMPLES_START, QUESTION_START, VINUMQA_SYSTEM_PROMPT
@@ -120,6 +121,20 @@ def test_example_bank_never_returns_itself():
 
 def test_mcnemar():
     assert mcnemar([True, True, False], [False, False, False]) == {"fixed": 2, "broken": 0, "p_value": 0.5}
+
+
+def test_reflector_sees_the_table():
+    item = Item(qid="q", question="Q?", context="x" * 3000 + "\nBảng:\nDoanh thu | 10", program="add(1, 2)")
+    pred = Generator(FakeModel({}), load_config().generator).run([item])[0]
+    assert "Doanh thu | 10" in build_prompt(item, pred, "")
+
+
+def test_rejected_playbook_is_still_measured(tmp_path):
+    cfg = load_config(ROOT / "configs" / "acelite_fake.yaml",
+                      parse_overrides(["train.questions=16", "train.pa_guard=-2"]))     # nothing passes the gate
+    s = train_run(cfg, str(tmp_path / "run"))
+    assert s["candidate_from_gate"] is False and s["dev_candidate"] and s["playbook_size"] == 0
+    assert "none passed the gate" in (tmp_path / "run" / "report.md").read_text(encoding="utf-8")
 
 
 def test_full_loop_resume_and_eval(tmp_path):

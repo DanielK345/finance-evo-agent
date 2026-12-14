@@ -203,21 +203,26 @@ class Trainer:
         empty = summarize(empty_preds)
         chosen, result, mc = Playbook(self.cfg.train.max_bullets), empty, {"fixed": 0, "broken": 0, "p_value": 1.0}
         candidate_result, chosen_preds = None, empty_preds
-        if self.best:
-            candidate = Playbook.from_dict(self.best["playbook"])
+        # With no snapshot past the gate, the last playbook is still measured, but never selected.
+        candidate = Playbook.from_dict(self.best["playbook"]) if self.best else self.playbook
+        if len(candidate):
             preds = predict(self.gen, self.dev, candidate, k, on_chunk=self.commit)
             candidate_result = summarize(preds)
             mc = mcnemar([p.ea for p in preds], [p.ea for p in empty_preds])
-            if candidate_result["ea"] > empty["ea"] and candidate_result["pa"] >= empty["pa"] - self.cfg.train.pa_guard:
+            write_json(self.out / "dev_candidate.json", [p.to_dict() for p in preds])
+            if self.best and candidate_result["ea"] > empty["ea"] and candidate_result["pa"] >= empty["pa"] - self.cfg.train.pa_guard:
                 chosen, result, chosen_preds = candidate, candidate_result, preds
         chosen.save(self.out / "best_playbook.json")
+        write_json(self.out / "dev_empty.json", [p.to_dict() for p in empty_preds])
         # The gate picked the snapshot on self.gate, so also score the dev questions it never saw.
         seen = {it.qid for it in self.gate}
         holdout = {name: summarize([p for p in ps if p.qid not in seen])
-                   for name, ps in (("empty", empty_preds), ("selected", chosen_preds))}
+                   for name, ps in (("empty", empty_preds), ("selected", chosen_preds),
+                                    ("candidate", preds if len(candidate) else empty_preds))}
         summary = {
             "model": self.gen.model.name, "seed": self.cfg.seed, "questions": self.done,
-            "dev_empty": empty, "dev_candidate": candidate_result, "dev_best": result, "mcnemar": mc,
+            "dev_empty": empty, "dev_candidate": candidate_result,
+            "candidate_from_gate": bool(self.best), "dev_best": result, "mcnemar": mc,
             "dev_outside_gate": holdout,
             "playbook_size": len(chosen), "gates": self.gates, "counts": dict(self.counts),
             "reflector_cost_usd": round(self.cost_before + self.reflector.cost_usd, 4),
@@ -250,10 +255,12 @@ def render(s: dict, playbook: Playbook) -> str:
         "| Playbook | EA | PA | Not run |",
         "|---|---:|---:|---:|",
         row("empty", s["dev_empty"]),
-        row("best gate snapshot", s["dev_candidate"]),
+        row("best gate snapshot" if s["candidate_from_gate"] else "last playbook (none passed the gate)",
+            s["dev_candidate"]),
         row(f"**selected ({s['playbook_size']} rules)**", s["dev_best"]),
         row(f"empty, {s['dev_outside_gate']['empty']['n']} questions outside the gate", s["dev_outside_gate"]["empty"]),
         row("selected, outside the gate", s["dev_outside_gate"]["selected"]),
+        row("snapshot or last playbook, outside the gate", s["dev_outside_gate"]["candidate"]),
         "",
         f"McNemar (snapshot vs empty): fixed {m['fixed']}, broken {m['broken']}, p = {m['p_value']}",
         "",

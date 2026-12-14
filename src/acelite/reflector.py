@@ -31,7 +31,7 @@ Phẳng: op1(a, b), op2(#0, c). Phép: add, subtract, multiply, divide, table_ma
 
 === CA SAI ===
 Câu hỏi: {question}
-Bối cảnh (rút gọn): {context}
+Bối cảnh:\n{context}
 Chương trình đúng: {gold}  ->  {gold_val}
 Chương trình của mô hình: {pred}  ->  {pred_val}
 Quy tắc đã có trong playbook (không lặp lại):
@@ -43,8 +43,12 @@ dạng câu hỏi và cách chọn số hoặc lập chương trình (toán hạ
 năm, tên công ty hay tên hàng cụ thể của bài này)."""
 
 
+# The table often starts thousands of characters in, so the whole context goes (p90 of train: 5k characters).
+MAX_CONTEXT_CHARS = 8000
+
+
 def build_prompt(item: Item, pred, playbook_lines: str, feedback: str = "") -> str:
-    ctx = item.context if len(item.context) <= 1200 else item.context[:1200] + " ..."
+    ctx = item.context if len(item.context) <= MAX_CONTEXT_CHARS else item.context[:MAX_CONTEXT_CHARS] + " ..."
     return TEMPLATE.format(
         question=item.question, context=ctx, gold=item.program, gold_val=item.gold_val,
         pred=pred.program or "(không có)", pred_val=pred.value, playbook=playbook_lines,

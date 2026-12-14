@@ -1,0 +1,7 @@
+# What does the playbook add? 200 train questions on a frozen generator, then full dev
+# with and without it. Judge by the "outside the gate" rows of report.md.
+# generator: the variant chosen from configs/compare_generator.yaml.
+model: {name: QuantTrio/Qwen3.5-4B-AWQ, gpu_memory_utilization: 0.7}
+generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true}
+reflector: {backend: deepseek}
+train: {questions: 200, batch_size: 16, gate_every: 100, gate_size: 200, max_minutes: 60}
