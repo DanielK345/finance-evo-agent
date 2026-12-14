@@ -1,11 +1,14 @@
 """
-Chat messages for one question: ViNumQA's system prompt with the kNN examples in
-place of its two fixed ones, playbook rules in a recall turn, the question last,
-so the shared prefix is cached by SGLang.
+Chat messages for one question: a fixed system prompt, playbook rules in a recall
+turn, the question last (SGLang caches the shared prefix).
+
+ace_vi   the kNN examples open the user message.
+vinumqa  the kNN examples replace the two fixed ones inside the system prompt.
 """
 
 from __future__ import annotations
 
+from .ace_vi_prompt import ACE_VI_SYSTEM_PROMPT, ACE_VI_TAILS, EXAMPLES_HEADER
 from .vinumqa_prompt import EXAMPLES_START, QUESTION_START, USER_TAILS, USER_TEMPLATE, VINUMQA_SYSTEM_PROMPT
 
 RECALL_QUESTION = "Trước khi vào câu hỏi chính, bạn có nhớ những chiến lược đã học được từ các bài toán trước không?"
@@ -33,14 +36,22 @@ def system_message(examples: str = "") -> str:
     return text
 
 
+def user_message(prompt: str, context: str, question: str, reasoning: str, examples: str) -> str:
+    if prompt == "vinumqa":
+        return USER_TEMPLATE.format(question=question, passage=context, tail=USER_TAILS[reasoning])
+    parts = [EXAMPLES_HEADER + "\n" + examples.strip()] if examples.strip() else []
+    parts += [f"Bối cảnh:\n{context}\n\nCâu hỏi: {question}", ACE_VI_TAILS[reasoning]]
+    return "\n\n".join(parts)
+
+
 def build_messages(context: str, question: str, reasoning: str, examples: str = "",
-                   bullets: list[str] | None = None) -> list[dict]:
-    messages = [{"role": "system", "content": system_message(examples)}]
+                   bullets: list[str] | None = None, prompt: str = "ace_vi") -> list[dict]:
+    system = system_message(examples) if prompt == "vinumqa" else ACE_VI_SYSTEM_PROMPT
+    messages = [{"role": "system", "content": system}]
     if bullets:
         messages.append({"role": "user", "content": RECALL_QUESTION})
         messages.append({"role": "assistant", "content": RECALL_ANSWER.format(bullets="\n".join(bullets))})
-    messages.append({"role": "user", "content": USER_TEMPLATE.format(
-        question=question, passage=context, tail=USER_TAILS[reasoning])})
+    messages.append({"role": "user", "content": user_message(prompt, context, question, reasoning, examples)})
     return messages
 
 

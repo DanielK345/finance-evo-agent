@@ -3,6 +3,7 @@ ACE-lite on Modal. Runs live on the `evoagent-runs` volume under /runs/acelite/<
 and commit after every batch, so a stopped container resumes with the same command.
 
     modal run run_acelite.py::check                          # CPU, fake model and reflector
+    modal run run_acelite.py::compare --run-id gen_v1        # generator settings on dev, no playbook
     modal run run_acelite.py::train --run-id lite_smoke --config configs/acelite_smoke.yaml
     modal run --detach run_acelite.py::train --run-id lite_v1
     modal run run_acelite.py::evaluate --run-id lite_v1 --split test   # submission.csv
@@ -110,6 +111,18 @@ def evaluate_remote(run_id: str, split: str, limit: int, empty: bool) -> dict:
     return result
 
 
+@app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=int(MAX_HOURS * 3600), secrets=secrets,
+              volumes=VOLUMES)
+def compare_remote(run_id: str, config: str, limit: int) -> str:
+    _enter()
+    from src.acelite.compare import compare_run
+
+    try:
+        return compare_run(config, f"{REMOTE_ROOT}/{run_id}", commit=runs.commit, limit=limit)
+    finally:
+        runs.commit()
+
+
 def _save(run_id: str, name: str, text: str) -> None:
     path = Path("runs", "acelite", run_id, name)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,6 +158,12 @@ def evaluate(run_id: str, split: str = "test", limit: int = 0, empty: bool = Fal
     if csv_text:
         _save(run_id, "submission.csv", csv_text)
     print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+@app.local_entrypoint()
+def compare(run_id: str, config: str = "configs/compare_generator.yaml", limit: int = 0):
+    """Generator settings on dev with no playbook."""
+    _save(run_id, "report.md", compare_remote.remote(run_id, config, limit))
 
 
 @app.local_entrypoint()

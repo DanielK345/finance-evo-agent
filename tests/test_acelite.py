@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 
 from src.acelite.__main__ import main
+from src.acelite.ace_vi_prompt import ACE_VI_SYSTEM_PROMPT
+from src.acelite.compare import compare_run
 from src.acelite.config import load_config, parse_overrides
 from src.acelite.data import Item, load_split
 from src.acelite.dsl import canonical, execute, extract_program, pa_match, why_rejected
@@ -47,10 +49,27 @@ def test_extract_program():
 
 def test_prompt_is_verbatim_and_examples_replace_the_fixed_ones():
     assert hashlib.sha256(VINUMQA_SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:16] == "e6b47abd3c31c9a1"
-    m = build_messages("ctx", "Q?", "brief", examples="Ví dụ 1: X", bullets=["[r001] Khi a, b."])
+    m = build_messages("ctx", "Q?", "brief", examples="Ví dụ 1: X", bullets=["[r001] Khi a, b."], prompt="vinumqa")
     system = m[0]["content"]
     assert system[system.index(EXAMPLES_START):system.index(QUESTION_START)].strip().endswith("Ví dụ 1: X")
     assert [x["role"] for x in m] == ["system", "user", "assistant", "user"] and m[-1]["content"].startswith("Câu hỏi: Q?")
+
+
+def test_ace_vi_prompt_is_the_measured_one():
+    assert hashlib.sha256(ACE_VI_SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:16] == "80d9e594ab56ece6"
+    m = build_messages("ctx", "Q?", "brief", examples="Ví dụ 1: X")
+    assert m[0]["content"] == ACE_VI_SYSTEM_PROMPT and load_config().generator.prompt == "ace_vi"
+    assert m[-1]["content"].startswith("Các câu hỏi tương tự") and "Bối cảnh:\nctx\n\nCâu hỏi: Q?" in m[-1]["content"]
+
+
+def test_compare_variants(tmp_path):
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("config: " + (ROOT / "configs" / "acelite_fake.yaml").as_posix() + "\n"
+                    "variants:\n  - {name: a, set: {generator: {examples: 0}}}\n"
+                    "  - {name: b, set: {generator: {examples: 3}}, against: a}\n", encoding="utf-8")
+    report = compare_run(str(spec), str(tmp_path / "out"), limit=20)
+    rows = json.loads((tmp_path / "out" / "compare.json").read_text(encoding="utf-8"))
+    assert [r["name"] for r in rows] == ["a", "b"] and rows[1]["delta"]["against"] == "a" and "| b |" in report
 
 
 def test_playbook_dedup_evict_retrieve(tmp_path):

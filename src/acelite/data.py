@@ -1,4 +1,7 @@
-"""ViNumQA splits as items, with ViNumQA's context layout (Pre-text / Post-text / Bảng)."""
+"""
+ViNumQA splits as items. Each generator prompt has the context layout it was measured with:
+ace_vi "plain" (text, Bảng, text) and vinumqa (Pre-text / Post-text / clean table).
+"""
 
 from __future__ import annotations
 
@@ -37,13 +40,16 @@ def format_table(table: list) -> str:
     return "\n".join([lines[0], " | ".join(["---"] * len(rows[0]))] + lines[1:])
 
 
-def build_context(raw: dict) -> str:
+def build_context(raw: dict, prompt: str = "ace_vi") -> str:
     pre = " ".join(raw.get("pre_text") or []).strip()
     post = " ".join(raw.get("post_text") or []).strip()
-    return f"Pre-text: {pre}\nPost-text: {post}\nBảng:\n{format_table(raw.get('table') or [])}"
+    if prompt == "vinumqa":
+        return f"Pre-text: {pre}\nPost-text: {post}\nBảng:\n{format_table(raw.get('table') or [])}"
+    table = "\n".join(" | ".join(str(c) for c in row) for row in raw.get("table") or []).strip()
+    return "\n\n".join(p for p in (pre, "Bảng:\n" + table if table else "", post) if p).strip()
 
 
-def load_split(split: str, data_dir: Path = DATA_DIR) -> list[Item]:
+def load_split(split: str, data_dir: Path = DATA_DIR, prompt: str = "ace_vi") -> list[Item]:
     rows = json.loads((Path(data_dir) / f"{split}.json").read_text(encoding="utf-8"))
     items = []
     for i, r in enumerate(rows):
@@ -52,7 +58,7 @@ def load_split(split: str, data_dir: Path = DATA_DIR) -> list[Item]:
         exe = str(qa.get("exe_ans", "")).strip()
         table = r.get("table") or []
         items.append(Item(
-            qid=str(r.get("id", i)), question=(qa.get("question") or "").strip(), context=build_context(r),
+            qid=str(r.get("id", i)), question=(qa.get("question") or "").strip(), context=build_context(r, prompt),
             table=table, program=program, exe_ans=exe,
             gold_val=gold_value(exe, program, table) if (program or exe) else None, n_steps=count_ops(program),
         ))

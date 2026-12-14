@@ -27,6 +27,7 @@ class SGLangModel:
     def generate(self, prompts: list[str], max_tokens: int, temperature: float) -> list[tuple[str, int, int]]:
         params = {"max_new_tokens": max_tokens, "temperature": temperature,
                   "top_p": 1.0 if temperature == 0 else 0.95, "top_k": -1 if temperature == 0 else 20,
+                  "min_p": 0.0, "presence_penalty": 0.0,
                   "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>"]}
         limit = self.max_model_len - max_tokens
         clipped = []
@@ -58,8 +59,9 @@ class FakeModel:
         out = []
         for p in prompts:
             messages = json.loads(p)
-            user = next(m["content"] for m in reversed(messages) if m["content"].startswith("Câu hỏi: "))
-            question = user.split("\n", 1)[0][len("Câu hỏi: "):]
+            user = next(m["content"] for m in reversed(messages)
+                        if m["role"] == "user" and "Câu hỏi: " in m["content"])
+            question = user.rsplit("Câu hỏi: ", 1)[1].split("\n", 1)[0]
             gold = self.gold.get(question, "add(1, 1)")
             hints = " ".join(m["content"] for m in messages if m["role"] == "assistant")
             helped = any(w in hints for w in question.lower().split() if len(w) > 3)

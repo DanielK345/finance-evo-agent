@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 REASONING = ("none", "brief", "think")
+PROMPTS = ("ace_vi", "vinumqa")
 
 
 @dataclass
@@ -20,6 +21,7 @@ class ModelCfg:
 
 @dataclass
 class GeneratorCfg:
+    prompt: str = "ace_vi"             # ace_vi (plain context) | vinumqa (ViNumQA's prompt and layout)
     reasoning: str = "brief"           # none | brief (short analysis) | think (thinking mode)
     temperature: float = 0.0           # Qwen advises > 0 (ViNumQA: 0.1) in think mode
     max_tokens: int = 1024             # per answer; think mode uses max_tokens_think
@@ -110,4 +112,6 @@ def load_config(path: Optional[str | Path] = None, overrides: Optional[dict] = N
         _merge(cfg, overrides)
     if cfg.generator.reasoning not in REASONING:
         raise ValueError(f"generator.reasoning must be one of {REASONING}, not {cfg.generator.reasoning!r}")
+    if cfg.generator.prompt not in PROMPTS:
+        raise ValueError(f"generator.prompt must be one of {PROMPTS}, not {cfg.generator.prompt!r}")
     return cfg

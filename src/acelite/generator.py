@@ -83,7 +83,7 @@ class Generator:
         rendered = [[b if isinstance(b, str) else b.render() for b in bs] for bs in bullets]
         messages = [
             build_messages(it.context, it.question, c.reasoning,
-                           self.bank.block(it) if self.bank else "", rs or None)
+                           self.bank.block(it) if self.bank else "", rs or None, c.prompt)
             for it, rs in zip(items, rendered)
         ]
         outs = self._generate([self.model.prompt(m, thinking) for m in messages], cap)

@@ -1,4 +1,4 @@
-"""CLI: python -m src.acelite train|eval."""
+"""CLI: python -m src.acelite train|eval|compare."""
 
 from __future__ import annotations
 
@@ -44,11 +44,19 @@ def main(argv=None) -> None:
     ev.add_argument("--split", default="test", choices=["dev", "test"])
     ev.add_argument("--limit", type=int, default=0)
     ev.add_argument("--empty", action="store_true", help="evaluate the empty playbook (control)")
+    co = sub.add_parser("compare", help="Compare generator settings on dev with no playbook.")
+    co.add_argument("--config", default="configs/compare_generator.yaml")
+    co.add_argument("--out", required=True)
+    co.add_argument("--limit", type=int, default=0)
     args = parser.parse_args(argv)
     if args.cmd == "train":
         from .train import train_run
 
         train_run(load_config(args.config, parse_overrides(args.set)), args.out)
+    elif args.cmd == "compare":
+        from .compare import compare_run
+
+        print("\n" + compare_run(args.config, args.out, limit=args.limit))
     else:
         from .evaluate import evaluate_run
 

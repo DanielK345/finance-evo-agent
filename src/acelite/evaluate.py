@@ -38,8 +38,8 @@ def predict(gen: Generator, items: list[Item], playbook: Optional[Playbook], k: 
 
 
 def make_generator(cfg, run: Path, model=None, data_dir: Path = DATA_DIR):
-    train = load_split("train", data_dir)
-    dev = load_split("dev", data_dir)
+    train = load_split("train", data_dir, cfg.generator.prompt)
+    dev = load_split("dev", data_dir, cfg.generator.prompt)
     if model is None:
         model = build_model(cfg, train + dev)
     bank = ExampleBank(train, cfg.generator.examples) if cfg.generator.examples > 0 else None
@@ -58,7 +58,7 @@ def evaluate_run(run_dir: str, split: str = "test", limit: int = 0, empty: bool 
     cfg = load_config(run / "config.yaml")
     playbook = None if empty else Playbook.load(run / "best_playbook.json")
     gen, _, dev = make_generator(cfg, run, model, data_dir)
-    items = dev if split == "dev" else load_split(split, data_dir)
+    items = dev if split == "dev" else load_split(split, data_dir, cfg.generator.prompt)
     items = items[:limit] if limit else items
     preds = predict(gen, items, playbook, cfg.train.bullets_per_question, on_chunk=commit)
     result: dict = {"split": split, "playbook_size": len(playbook) if playbook else 0}

@@ -1,0 +1,15 @@
+# The 2_brief prompt with kNN examples and repair, no playbook, on full dev.
+# "brief" repeats control rung 2_brief (EA 66.61 / PA 59.08) as the anchor.
+config: configs/acelite.yaml
+variants:
+  - name: brief
+    set: {generator: {prompt: ace_vi, reasoning: brief, examples: 0, repair: false}}
+  - name: brief_repair
+    set: {generator: {prompt: ace_vi, reasoning: brief, examples: 0, repair: true}}
+    against: brief
+  - name: brief_knn
+    set: {generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: false}}
+    against: brief
+  - name: brief_knn_repair
+    set: {generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true}}
+    against: brief_repair

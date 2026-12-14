@@ -6,7 +6,7 @@ Mục tiêu: EA và PA đều trên 60 trên dev/test (chưa đo với module n�
 
 ```mermaid
 flowchart LR
-    T["Câu hỏi train"] --> G["Generator đóng băng<br/>prompt ViNumQA + 3 ví dụ kNN<br/>+ tối đa 7 bullet"]
+    T["Câu hỏi train"] --> G["Generator đóng băng<br/>prompt 2_brief + 3 ví dụ kNN<br/>+ tối đa 7 bullet"]
     G --> X{"Executor<br/>EA và PA"}
     X -- đúng --> T
     X -- sai --> R["Reflector DeepSeek<br/>đề xuất 1 luật"]
@@ -18,8 +18,9 @@ flowchart LR
     P -. "mỗi 100 câu" .-> D{"Dev gate<br/>so với playbook rỗng"}
 ```
 
-- **Generator** (cố định): system prompt tiếng Việt của ViNumQA, 3 câu train gần nhất (BM25) làm ví dụ,
-  và 1 lần sửa nếu executor từ chối chương trình.
+- **Generator** (cố định): prompt `2_brief` (quy tắc DSL, phân tích ngắn rồi mới viết chương trình), 3 câu train
+  gần nhất (BM25) làm ví dụ, và 1 lần sửa nếu executor từ chối chương trình. `generator.prompt: vinumqa`
+  dùng prompt của ViNumQA.
 - **Verify**: luật chỉ được giữ khi câu sai thành đúng cả EA lẫn PA, và không câu láng giềng nào đang đúng bị
   hỏng. Luật chép số liệu của câu nguồn hoặc trùng luật cũ bị loại trước khi sinh lại.
 - **Dev gate**: giữ bản playbook tốt nhất có EA cao hơn playbook rỗng và PA không thấp hơn quá 0,5 điểm.
@@ -45,6 +46,7 @@ python -m pytest -q tests
 python -m src.acelite train --config configs/acelite_fake.yaml --out runs/acelite/fake   # offline, số liệu vô nghĩa
 
 modal run run_acelite.py::check                                                       # CPU, model giả
+modal run run_acelite.py::compare --run-id gen_v1                                     # so cấu hình generator, chưa có playbook
 modal run run_acelite.py::train --run-id lite_smoke --config configs/acelite_smoke.yaml
 modal run --detach run_acelite.py::train --run-id lite_v1                             # run đầy đủ
 modal run run_acelite.py::get --run-id lite_v1                                        # tải trace về runs/acelite/
