@@ -215,7 +215,8 @@ def check_synthetic(rule: str, tol: float = 0.05) -> tuple[bool, str]:
         got = _run(ops, roles)
         if got is not None and abs(got - 0.2) > tol * 0.2:
             return False, f"percent-change rule gives {got:.3f} on new=120, old=100 (expected 0.200)"
-    elif _SHARE_TRIGGER.search(trig):
+    elif _SHARE_TRIGGER.search(trig) and not ops[-1][1][-1].startswith("#"):
+        # Only when the total is a named operand; "add parts, divide(part, #k)" builds its own total.
         roles = {_TOTAL_ROLE.pattern: 100.0, _PART_ROLE.pattern: 25.0}
         got = _run(ops, roles)
         if got is not None and abs(got - 0.25) > tol * 0.25:

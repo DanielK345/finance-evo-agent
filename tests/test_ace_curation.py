@@ -22,6 +22,7 @@ def gate(rule, pb=None):
 def test_gate_accepts_good_rule():
     assert gate(GOOD)[0]
     assert gate("Khi hỏi trung bình ba năm, dùng add(v1, v2), add(#0, v3), divide(#1, 3).")[0]
+    assert gate("Khi hỏi tỷ trọng khi tổng chưa có sẵn, dùng add(phần_1, phần_2), divide(phần_1, #0).")[0]
     assert gate("Khi số liệu là triệu đồng mà câu hỏi hỏi tỷ đồng, dùng divide(giá_trị, 1000), add(#0, phần_khác).")[0]
 
 
@@ -44,6 +45,7 @@ def test_gate_accepts_good_rule():
         ("Khi tính tỷ lệ doanh thu, dùng subtract(a, b), divide(#0, 37).", "denominator"),
         ("Khi tính tốc độ tăng trưởng doanh thu, dùng subtract(giá_trị_mới, giá_trị_cũ), divide(#0, giá_trị_mới).", "synthetic"),
         ("Khi tính trung bình doanh thu, dùng add(v1, v2), add(#0, v3), divide(#1, 2).", "synthetic"),
+        ("Khi hỏi tỷ trọng của mảng trong doanh thu, dùng subtract(tổng, phần), divide(#0, tổng).", "synthetic"),
     ],
 )
 def test_gate_rejections(rule, check):

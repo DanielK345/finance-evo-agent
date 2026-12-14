@@ -165,6 +165,7 @@ class SelectionCfg:
     w_ea: float = 0.6
     w_pa: float = 0.4
     pa_guard: float = 0.02
+    final_checkpoint: str = "composite"   # composite | ea | pa | last: playbook an inner pass hands back
 
 
 @dataclass

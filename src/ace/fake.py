@@ -18,10 +18,10 @@ import json
 import re
 from typing import Optional
 
-from src.evaluator.metrics import plan_family, split_steps, step_args
+from src.evaluator.metrics import op_sequence, plan_family, split_steps, step_args
 from src.model.main import GenerationResult
 
-from .text import word_set
+from .text import rule_ops, word_set
 
 
 def _u(text: str, salt: str = "") -> float:
@@ -133,8 +133,13 @@ class FakeModel:
         system = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
         if "QUY TẮC ĐÃ ĐƯỢC KIỂM CHỨNG" in system:
             hints.append(system.split("QUY TẮC ĐÃ ĐƯỢC KIỂM CHỨNG", 1)[1][:2000])
+        gold_ops = op_sequence(gold)
         for h in hints:
             for line in h.splitlines():
+                # A hint helps when it states the right formula for this question,
+                # or shares many words with it.
+                if [op for op, _ in rule_ops(line)] == gold_ops:
+                    helped = True
                 w = word_set(line)
                 if w and len(q_words & w) / max(1, min(len(q_words), len(w))) >= 0.34:
                     helped = True
