@@ -27,7 +27,7 @@ if modal.is_local():
         except Exception:
             pass
     _sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from acelite.__main__ import load_dotenv
+    from src.acelite.__main__ import load_dotenv
 
     load_dotenv()
 
@@ -45,7 +45,7 @@ image = (
         "python3 -c \"import pathlib; p = pathlib.Path('/usr/local/lib/python3.12/dist-packages/torchao/quantization/quant_api.py'); content = p.read_text(encoding='utf-8'); content = content.replace('\\\\.', '\\\\\\\\.'); p.write_text(content, encoding='utf-8')\"",
     )
     .env({"HF_HOME": "/hf-cache", "TOKENIZERS_PARALLELISM": "false", "PYTHONIOENCODING": "utf-8"})
-    .add_local_dir("acelite", remote_path="/app/acelite", ignore=["__pycache__"])
+    .add_local_dir("src", remote_path="/app/src", ignore=["__pycache__"])
     .add_local_dir("configs", remote_path="/app/configs")
     .add_local_dir("data", remote_path="/app/data")
 )
@@ -70,8 +70,8 @@ def _enter() -> None:
 
 def _train(run_id: str, config: str, overrides: str) -> str:
     _enter()
-    from acelite.config import load_config, parse_overrides
-    from acelite.train import train_run
+    from src.acelite.config import load_config, parse_overrides
+    from src.acelite.train import train_run
 
     cfg = load_config(config, parse_overrides(overrides.split(";")))
     out = f"{REMOTE_ROOT}/{run_id}"
@@ -101,7 +101,7 @@ def check_remote() -> str:
 @app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=7200, secrets=secrets, volumes=VOLUMES)
 def evaluate_remote(run_id: str, split: str, limit: int, empty: bool) -> dict:
     _enter()
-    from acelite.evaluate import evaluate_run
+    from src.acelite.evaluate import evaluate_run
 
     run = Path(REMOTE_ROOT, run_id)
     result = evaluate_run(str(run), split, limit, empty, commit=runs.commit)
@@ -130,7 +130,7 @@ def check():
 @app.local_entrypoint()
 def train(run_id: str, config: str = "configs/acelite.yaml", overrides: str = ""):
     """--overrides "train.questions=200;generator.reasoning=think". The same run id resumes."""
-    from acelite.config import load_config, parse_overrides
+    from src.acelite.config import load_config, parse_overrides
 
     cfg = load_config(config, parse_overrides(overrides.split(";")))
     if cfg.reflector.backend == "deepseek" and not os.environ.get("DEEPSEEK_API_KEY"):

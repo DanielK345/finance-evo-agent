@@ -1,4 +1,4 @@
-"""CLI: python -m acelite train|eval."""
+"""CLI: python -m src.acelite train|eval."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import load_config, parse_overrides
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_dotenv(path: Path = ROOT / ".env") -> None:
@@ -33,7 +33,7 @@ def main(argv=None) -> None:
         except Exception:
             pass
     load_dotenv()
-    parser = argparse.ArgumentParser(prog="python -m acelite")
+    parser = argparse.ArgumentParser(prog="python -m src.acelite")
     sub = parser.add_subparsers(dest="cmd", required=True)
     tr = sub.add_parser("train", help="Run the ACE-lite loop (resumes if --out has state).")
     tr.add_argument("--config", default="configs/acelite.yaml")

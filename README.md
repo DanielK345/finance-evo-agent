@@ -42,7 +42,7 @@ Modal cần thêm secret tên `huggingface` chứa `HF_TOKEN`.
 
 ```powershell
 python -m pytest -q tests
-python -m acelite train --config configs/acelite_fake.yaml --out runs/acelite/fake   # offline, số liệu vô nghĩa
+python -m src.acelite train --config configs/acelite_fake.yaml --out runs/acelite/fake   # offline, số liệu vô nghĩa
 
 modal run run_acelite.py::check                                                       # CPU, model giả
 modal run run_acelite.py::train --run-id lite_smoke --config configs/acelite_smoke.yaml
@@ -71,15 +71,15 @@ không có playbook. A10G khoảng 1,44 USD/giờ; `EVOACE_MAX_HOURS` (mặc đ�
 
 | File | Vai trò |
 |---|---|
-| `acelite/train.py` | vòng lặp, verify, dev gate |
-| `acelite/generator.py` | prompt → sinh → sửa → chấm |
-| `acelite/dsl.py` | executor, EA/PA, trích chương trình |
-| `acelite/retrieval.py` | BM25 cho ví dụ kNN và bullet |
-| `acelite/playbook.py` | curator |
-| `acelite/reflector.py`, `model.py` | DeepSeek; SGLang |
+| `src/acelite/train.py` | vòng lặp, verify, dev gate |
+| `src/acelite/generator.py` | prompt → sinh → sửa → chấm |
+| `src/acelite/dsl.py` | executor, EA/PA, trích chương trình |
+| `src/acelite/retrieval.py` | BM25 cho ví dụ kNN và bullet |
+| `src/acelite/playbook.py` | curator |
+| `src/acelite/reflector.py`, `model.py` | DeepSeek; SGLang |
 | `run_acelite.py` | app Modal |
 
-`acelite/vinumqa_prompt.py`, ví dụ kNN và bước sửa được port từ
+`src/acelite/vinumqa_prompt.py`, ví dụ kNN và bước sửa được port từ
 *Agentic-Context-Engineering-for-Financial-Question-Answering-with-Small-Language-Models*
 (MIT, Copyright (c) 2025 hoangbuituananh).
 

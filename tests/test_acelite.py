@@ -6,18 +6,18 @@ from pathlib import Path
 
 import pytest
 
-from acelite.__main__ import main
-from acelite.config import load_config, parse_overrides
-from acelite.data import Item, load_split
-from acelite.dsl import canonical, execute, extract_program, pa_match, why_rejected
-from acelite.evaluate import evaluate_run, mcnemar
-from acelite.generator import Cache, Generator
-from acelite.model import FakeModel
-from acelite.playbook import Playbook
-from acelite.prompts import build_messages
-from acelite.retrieval import ExampleBank
-from acelite.train import check_rule, train_run
-from acelite.vinumqa_prompt import EXAMPLES_START, QUESTION_START, VINUMQA_SYSTEM_PROMPT
+from src.acelite.__main__ import main
+from src.acelite.config import load_config, parse_overrides
+from src.acelite.data import Item, load_split
+from src.acelite.dsl import canonical, execute, extract_program, pa_match, why_rejected
+from src.acelite.evaluate import evaluate_run, mcnemar
+from src.acelite.generator import Cache, Generator
+from src.acelite.model import FakeModel
+from src.acelite.playbook import Playbook
+from src.acelite.prompts import build_messages
+from src.acelite.retrieval import ExampleBank
+from src.acelite.train import check_rule, train_run
+from src.acelite.vinumqa_prompt import EXAMPLES_START, QUESTION_START, VINUMQA_SYSTEM_PROMPT
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = [["", "2019", "2020"], ["Doanh thu", "10", "30"]]
