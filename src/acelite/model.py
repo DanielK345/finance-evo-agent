@@ -9,22 +9,27 @@ from .config import Config
 
 
 class SGLangModel:
-    def __init__(self, name: str, gpu_memory_utilization: float = 0.7, max_model_len: int = 16384):
+    def __init__(self, name: str, gpu_memory_utilization: float = 0.7, max_model_len: int = 16384,
+                 loras: dict[str, str] | None = None, max_lora_rank: int = 16):
+        """loras: {name: local adapter folder}; pass lora=name to generate() to use one."""
         import sglang as sgl
         from transformers import AutoTokenizer
 
         self.name = name
         self.max_model_len = max_model_len
-        print(f"Loading SGLang engine: {name}")
+        print(f"Loading SGLang engine: {name}" + (f" with LoRA {sorted(loras)}" if loras else ""))
+        extra = ({"enable_lora": True, "lora_paths": [f"{k}={v}" for k, v in loras.items()],
+                  "max_lora_rank": max_lora_rank} if loras else {})
         self.engine = sgl.Engine(model_path=name, mem_fraction_static=gpu_memory_utilization,
-                                 context_length=max_model_len, trust_remote_code=True, dtype="bfloat16")
+                                 context_length=max_model_len, trust_remote_code=True, dtype="bfloat16", **extra)
         self.tokenizer = AutoTokenizer.from_pretrained(name, trust_remote_code=True)
 
     def prompt(self, messages: list[dict], thinking: bool) -> str:
         return self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
                                                   enable_thinking=thinking)
 
-    def generate(self, prompts: list[str], max_tokens: int, temperature: float) -> list[tuple[str, int, int]]:
+    def generate(self, prompts: list[str], max_tokens: int, temperature: float,
+                 lora: str | None = None) -> list[tuple[str, int, int]]:
         params = {"max_new_tokens": max_tokens, "temperature": temperature,
                   "top_p": 1.0 if temperature == 0 else 0.95, "top_k": -1 if temperature == 0 else 20,
                   "min_p": 0.0, "presence_penalty": 0.0,
@@ -35,7 +40,7 @@ class SGLangModel:
             ids = self.tokenizer.encode(p, add_special_tokens=False)
             clipped.append(self.tokenizer.decode(ids[:limit]) if len(ids) > limit else p)
         return [(o["text"].strip(), o["meta_info"]["prompt_tokens"], o["meta_info"]["completion_tokens"])
-                for o in self.engine.generate(clipped, params)]
+                for o in self.engine.generate(clipped, params, lora_path=[lora] * len(clipped) if lora else None)]
 
 
 class FakeModel:

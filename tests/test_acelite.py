@@ -137,6 +137,36 @@ def test_rejected_playbook_is_still_measured(tmp_path):
     assert "none passed the gate" in (tmp_path / "run" / "report.md").read_text(encoding="utf-8")
 
 
+def test_sft_eval_wiring(tmp_path):
+    from src.acelite.sft_eval import full_context, parent_strategy, run_sft_eval
+
+    golds = {it.question: it.program for it in load_split("dev")[:12]}
+
+    class Fake:
+        name = "fake"
+
+        def prompt(self, messages, thinking):
+            return json.dumps(messages, ensure_ascii=False)
+
+        def generate(self, prompts, max_tokens, temperature, lora=None):
+            out = []
+            for p in prompts:
+                m = json.loads(p)
+                q = m[1]["content"].rsplit("Question: ", 1)[1]
+                if lora and len(m) == 2:
+                    out.append((f"Strategy: {parent_strategy(golds[q])}\nProgram: {golds[q]}", 1, 1))
+                else:
+                    out.append(("Strategy: RATIO\nProgram: divide(1, 0)" if len(m) == 2 else "Program: add(1, 2)", 1, 1))
+            return out
+
+    report = run_sft_eval(str(tmp_path / "o"), Fake(), limit=12)
+    rows = json.loads((tmp_path / "o" / "sft_eval.json").read_text(encoding="utf-8"))
+    assert [r["name"] for r in rows] == ["base", "sft", "sft_repair"] and rows[1]["ea"] > 0.9 > rows[0]["ea"]
+    assert rows[0]["not_run"] == 12 and rows[0]["two_line_format"] == 1.0 and "| sft |" in report
+    assert full_context({"pre_text": ["a"], "post_text": ["b"], "table": [["", "2020"], ["x", "$1,000"]]}) \
+        == "Text: a b\nTable:\n | 2020\n--- | ---\nx | 1000"
+
+
 def test_full_loop_resume_and_eval(tmp_path):
     cfg = load_config(ROOT / "configs" / "acelite_fake.yaml", parse_overrides(["train.questions=32"]))
     s = train_run(cfg, str(tmp_path / "run"))

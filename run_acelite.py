@@ -123,6 +123,27 @@ def compare_remote(run_id: str, config: str, limit: int) -> str:
         runs.commit()
 
 
+@app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=int(MAX_HOURS * 3600), secrets=secrets,
+              volumes=VOLUMES)
+def sft_eval_remote(run_id: str, limit: int) -> str:
+    _enter()
+    from huggingface_hub import snapshot_download
+
+    from src.acelite.model import SGLangModel
+    from src.acelite.sft_eval import ADAPTER_REPO, BASE_MODEL, run_sft_eval
+
+    adapter = snapshot_download(ADAPTER_REPO, allow_patterns=["adapter_config.json", "adapter_model.safetensors"])
+    model = SGLangModel(BASE_MODEL, 0.7, 8192, loras={"sft": adapter})
+    try:
+        return run_sft_eval(f"{REMOTE_ROOT}/{run_id}", model, limit, commit=runs.commit)
+    finally:
+        runs.commit()
+        try:
+            hf_cache.commit()
+        except Exception as exc:
+            print(f"hf-cache commit skipped: {exc}")
+
+
 def _save(run_id: str, name: str, text: str) -> None:
     path = Path("runs", "acelite", run_id, name)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -164,6 +185,12 @@ def evaluate(run_id: str, split: str = "test", limit: int = 0, empty: bool = Fal
 def compare(run_id: str, config: str = "configs/compare_generator.yaml", limit: int = 0):
     """Generator settings on dev with no playbook."""
     _save(run_id, "report.md", compare_remote.remote(run_id, config, limit))
+
+
+@app.local_entrypoint()
+def sft_eval(run_id: str = "sft_eval", limit: int = 0):
+    """The FinQA SFT LoRA (src/acelite/sft_eval.py) on ViNumQA dev: base, sft, sft + repair."""
+    _save(run_id, "report.md", sft_eval_remote.remote(run_id, limit))
 
 
 @app.local_entrypoint()
