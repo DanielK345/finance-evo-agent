@@ -43,6 +43,8 @@ class GenerationCfg:
     repetition_penalty: float = 1.0
     # k nearest TRAIN questions (BM25, ace/examples.py) shown to the generator for EVERY question,
     # dev and test included (ViNumQA: +4.63 EA with 3). 0 = off. When on, it replaces train_fewshot.
+    # Rewrite once every program the executor rejects, telling the model why (ace/repair.py).
+    repair: bool = False
     examples: int = 0
     examples_filter_noisy: bool = True
     train_fewshot: bool = True    # training-only examples for multi-step questions

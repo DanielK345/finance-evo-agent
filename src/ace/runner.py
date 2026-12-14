@@ -40,6 +40,7 @@ from src.executor.prompts import REASONING_MODES, build_messages
 from src.strategy.models import CoTFormat, Strategy
 
 from .playbook import Bullet, Playbook
+from .repair import repair_turns
 from .retrieval import BulletRetriever
 
 logger = logging.getLogger(__name__)
@@ -105,6 +106,7 @@ class Prediction:
     output_tokens: int = 0
     cached: bool = False
     truncated: bool = False       # output reached the token cap
+    repaired: bool = False        # the program did not run and was rewritten once
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -195,6 +197,7 @@ class Runner:
         max_new_tokens_brief: int = 1024,
         temperature: Optional[float] = None,
         examples=None,
+        repair: bool = False,
     ):
         """examples: an ace.examples.ExampleBank; when set, every question gets its k nearest train examples."""
         if reasoning not in REASONING_MODES:
@@ -211,6 +214,7 @@ class Runner:
         self.reasoning = reasoning
         self.temperature = temperature
         self.examples = examples
+        self.repair = repair
         self.generated_tokens_in = 0
         self.generated_tokens_out = 0
         self.generation_calls = 0
@@ -277,8 +281,8 @@ class Runner:
             return Request(item=item, bullets=bullets, bullet_ids=ids, examples_block=self.examples.block(item))
         return Request(item=item, bullets=bullets, bullet_ids=ids, train_examples=train_examples or [])
 
-    def render(self, req: Request) -> str:
-        messages = build_messages(
+    def messages(self, req: Request) -> list[dict]:
+        return build_messages(
             self.scaffold,
             req.item.context,
             req.item.question,
@@ -287,14 +291,13 @@ class Runner:
             reasoning=self.reasoning,
             examples_block=req.examples_block,
         )
-        return self.model.format_prompt(messages=messages, enable_thinking=self.cot)
+
+    def render(self, req: Request) -> str:
+        return self.model.format_prompt(messages=self.messages(req), enable_thinking=self.cot)
 
     # -- execution -----------------------------------------------------------
-    def run(self, requests: list[Request]) -> list[Prediction]:
-        if not requests:
-            return []
-        settings = self._settings()
-        prompts = [self.render(r) for r in requests]
+    def _generate(self, prompts: list[str], settings: dict) -> list[dict]:
+        """Cache-backed generation: only prompts not seen before reach the model, in one batch."""
         keys = [GenCache.key(p, settings) for p in prompts]
         outputs: list[Optional[dict]] = [None] * len(prompts)
         miss_idx: list[int] = []
@@ -313,7 +316,7 @@ class Runner:
             kwargs = {"temperature": self.temperature} if self.temperature is not None else {}
             gens = self.model.generate_batch(
                 [prompts[i] for i in miss_idx],
-                cot_format=self.cot,
+                cot_format=settings["cot"],
                 max_new_tokens=settings["max_new_tokens"],
                 repetition_penalty=self.repetition_penalty,
                 **kwargs,
@@ -332,7 +335,43 @@ class Runner:
         for i, k in enumerate(keys):
             if outputs[i] is None:
                 outputs[i] = dict(outputs[seen[k]], cached=True)
-        return [self._score(r, o) for r, o in zip(requests, outputs)]
+        return outputs
+
+    def run(self, requests: list[Request]) -> list[Prediction]:
+        if not requests:
+            return []
+        outputs = self._generate([self.render(r) for r in requests], self._settings())
+        preds = [self._score(r, o) for r, o in zip(requests, outputs)]
+        if self.repair:
+            self._repair(requests, preds)
+        return preds
+
+    def _repair(self, requests: list[Request], preds: list[Prediction]) -> None:
+        """One rewrite for every program that does not execute (ace/repair.py); kept only if it runs."""
+        todo = [i for i, p in enumerate(preds) if p.value is None]
+        if not todo:
+            return
+        prompts = [
+            self.model.format_prompt(
+                messages=self.messages(requests[i]) + repair_turns(preds[i].program, requests[i].item.table),
+                enable_thinking=False,
+            )
+            for i in todo
+        ]
+        settings = dict(self._settings(), max_new_tokens=self.max_new_tokens_brief, cot=False, repair=True)
+        for i, out in zip(todo, self._generate(prompts, settings)):
+            item, pred = requests[i].item, preds[i]
+            pred.input_tokens += out.get("in", 0)
+            pred.output_tokens += out.get("out", 0)
+            program = extract_program(out.get("raw", ""))
+            value = execute_program(program, item.table) if program else None
+            if value is None:
+                continue
+            pred.program, pred.value, pred.repaired = program, value, True
+            pred.raw = pred.raw + "\n\n=== SỬA ===\n" + out.get("raw", "")
+            pred.ea = ea_match(value, item.gold_val, self.ea_tolerance) if item.gold_val is not None else False
+            pred.pa = pa_match(program, item.gold_program) if item.gold_program else False
+            pred.outcome = outcome(pred.ea, pred.pa)
 
     def _score(self, req: Request, out: dict) -> Prediction:
         raw = out.get("raw", "")
@@ -393,6 +432,7 @@ def summarize(preds: list[Prediction], items: Optional[list[Item]] = None) -> di
         "no_program": sum(1 for p in preds if not p.program),
         "exec_fail": sum(1 for p in preds if p.program and p.value is None),
         "truncated": sum(1 for p in preds if p.truncated),
+        "repaired": sum(1 for p in preds if p.repaired),
         "avg_output_tokens": sum(p.output_tokens for p in preds) / n,
     }
     for p in preds:

@@ -161,7 +161,7 @@ def make_runner(cfg: EvoACEConfig, model, scaffold: Strategy, retriever: BulletR
     return Runner(model, scaffold, retriever, cache=cache, max_new_tokens=g.max_new_tokens,
                   max_new_tokens_cot=cfg.model.max_new_tokens_cot, repetition_penalty=g.repetition_penalty,
                   reasoning=g.reasoning, max_new_tokens_brief=g.max_new_tokens_brief, temperature=g.temperature,
-                  examples=examples)
+                  examples=examples, repair=g.repair)
 
 
 def apply_retrieval_cfg(scaffold: Strategy, cfg: EvoACEConfig) -> Strategy:
@@ -232,6 +232,7 @@ def _per_question(items: list[Item], preds: list[Prediction]) -> list[dict]:
             "raw_output": p.raw,
             "output_tokens": p.output_tokens,
             "truncated": p.truncated,
+            "repaired": p.repaired,
         })
     return out
 
@@ -261,6 +262,7 @@ def _save_eval(path: Path, split: str, scaffold: Strategy, items: list[Item], pr
         "no_program": s["no_program"],
         "exec_fail": s.get("exec_fail"),
         "truncated": s.get("truncated"),
+        "repaired": s.get("repaired"),
         "avg_output_tokens": s.get("avg_output_tokens"),
         **(extra or {}),
         "per_question": _per_question(items, preds),
