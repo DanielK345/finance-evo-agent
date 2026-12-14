@@ -10,6 +10,26 @@ Các thành phần:
 
 Mọi lệnh dưới đây viết cho PowerShell trên Windows. Trên Linux hoặc macOS, kích hoạt venv bằng `source .venv/bin/activate`; các lệnh còn lại giữ nguyên.
 
+## Chạy tiết kiệm với $30 credit Modal (khuyến nghị)
+
+Giá Modal (`modal billing rates`, tháng 12/2026): A10G $0.99/giờ, 4 CPU $0.19/giờ, 32 GiB RAM $0.26/giờ, tổng khoảng **$1.44/giờ**. $30 tương đương khoảng 20 giờ GPU.
+
+Chạy đủ các bước 7 và 9 (hai biến thể, mỗi biến thể 3 seed, 600 hoặc 300 câu train) chưa được đo, và nhiều khả năng vượt $30. Chỉ cần các bước sau:
+
+```powershell
+modal run run_modal_ace.py::ace_smoke                      # bước 6
+modal run --detach run_modal_ace.py::ace_train --run-id a_budget --seeds "42" --config configs/evoace_vi_budget.yaml
+modal run run_modal_ace.py::ace_report --run-id a_budget   # bước 8
+modal run run_modal_ace.py::ace_get --run-id a_budget      # bước 10 (bằng chứng)
+modal run run_modal_ace.py::ace_eval --run-id a_budget --seed 42 --split test   # bước 11
+modal billing summary                                      # đã tiêu bao nhiêu
+```
+
+- Bỏ qua bước 7 (biến thể B), bước 12 và các seed phụ. Một seed thì không kết luận được cải thiện có vượt nhiễu hay không.
+- **Ước tính trước khi chạy `a_budget`:** đo bằng model giả, run này sinh khoảng 7 lần số câu của smoke (model thật có thể hơn). Lấy thời gian smoke (dòng `Wall time` trong report) nhân 8, rồi nhân $1.44. Nếu vượt $20, giảm tiếp: `--overrides "outer.T=1;data.train_slice=120"`.
+- Mỗi container training bị giới hạn 4 giờ (`EVOACE_MAX_HOURS`), và được tự retry một lần, nên một lệnh tốn tối đa khoảng $12. Nếu chưa xong, chạy lại đúng lệnh đó để tiếp tục từ checkpoint.
+- Nên đặt thêm giới hạn chi tiêu trong phần Usage & Billing trên dashboard Modal.
+
 ## Bước 0: Chuẩn bị tài khoản
 
 - **Modal:** một tài khoản.

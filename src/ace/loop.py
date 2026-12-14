@@ -318,8 +318,11 @@ class InnerPass:
     def run(self) -> dict:
         cfg = self.cfg
         if self.state.empty_dev is None and cfg.maintenance.dev_eval and self.dev:
-            preds = self.runner.evaluate(self.dev, None)
-            self.state.empty_dev = summarize(preds, self.dev)
+            # Same subset as the maintenance evals, so the PA guard compares like with like.
+            mc = cfg.maintenance
+            dev_items = self.dev[: mc.dev_size] if mc.dev_size else self.dev
+            preds = self.runner.evaluate(dev_items, None)
+            self.state.empty_dev = summarize(preds, dev_items)
             logger.info("[inner %d] control (empty playbook) dev EA=%.4f PA=%.4f",
                         self.outer_iter, self.state.empty_dev["ea"], self.state.empty_dev["pa"])
             self._checkpoint()

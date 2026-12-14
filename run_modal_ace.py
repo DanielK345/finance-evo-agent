@@ -27,6 +27,7 @@ into the image.
 
 Environment knobs, read on your machine when the app is built:
     EVOACE_GPU=A100              GPU type (default A10G)
+    EVOACE_MAX_HOURS=8           per-container time limit of a training run (default 4)
     EVOACE_API_SECRET=<name>     also attach a Modal secret created in the dashboard
                                  (instead of, or in addition to, .env)
 """
@@ -57,6 +58,9 @@ RUNS_VOLUME = "evoagent-runs"
 REMOTE_ROOT = "/runs/evoace"
 LOCAL_ROOT = Path("runs") / "evoace"
 GPU = os.environ.get("EVOACE_GPU", "A10G")
+# Hard cap per container: one hung run cannot drain the credits. A run that hits it
+# resumes from the volume (once automatically, then whenever the command is repeated).
+MAX_HOURS = float(os.environ.get("EVOACE_MAX_HOURS", "4"))
 API_KEY_VARS = ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
 API_SECRET_NAME = os.environ.get("EVOACE_API_SECRET", "")  # also baked into the image env below
 
@@ -177,7 +181,7 @@ def _train(run_id: str, seed: int, config: str, scaffold: str, overrides: str, g
     return result
 
 
-@app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=86400, secrets=secrets, volumes=VOLUMES,
+@app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=int(MAX_HOURS * 3600), secrets=secrets, volumes=VOLUMES,
               retries=modal.Retries(max_retries=1, initial_delay=10.0))
 def train(run_id: str, seed: int = 42, config: str = "configs/evoace_vi.yaml", scaffold: str = "",
           overrides: str = "", git_commit: str = "") -> dict:
