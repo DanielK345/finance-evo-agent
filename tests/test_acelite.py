@@ -214,6 +214,43 @@ def test_compare_on_another_data_dir(tmp_path):
     assert row["split"] == "test" and row["n"] == 10 and "greedy_ea" in row
 
 
+def test_sft_bench_wiring(tmp_path):
+    import shutil
+
+    from src.acelite.sft_eval import oracle_context, run_sft_bench
+
+    root = tmp_path / "root"
+    for name in ("data", "finqa"):
+        (root / name).mkdir(parents=True)
+        for split in ("train", "dev", "test"):
+            shutil.copy(ROOT / "data" / "dev.json", root / name / f"{split}.json")
+    golds = {it.question: it.program for it in load_split("dev")}
+
+    class Fake:
+        name = "fake"
+
+        def prompt(self, messages, thinking):
+            return json.dumps(messages, ensure_ascii=False)
+
+        def generate(self, prompts, max_tokens, temperature, lora=None):
+            out = []
+            for i, p in enumerate(prompts):
+                q = json.loads(p)[1]["content"].rsplit("Question: ", 1)[1]
+                good = temperature > 0 and i % 4 != 3                  # 3 of 4 samples right, greedy wrong
+                out.append((f"Strategy: DIFF\nProgram: {golds[q] if good else 'add(1, 2)'}", 1, 1))
+            return out
+
+    report = run_sft_bench(str(tmp_path / "o"), Fake(), limit=8, data_root=root)
+    rows = json.loads((tmp_path / "o" / "sft_bench.json").read_text(encoding="utf-8"))
+    assert len(rows) == 12 and "finqa_test_repair_sc5" in report
+    sc = next(r for r in rows if r["name"] == "vinumqa_dev_repair_sc5")
+    greedy = next(r for r in rows if r["name"] == "vinumqa_dev_greedy")
+    assert greedy["ea"] == 0 and sc["ea"] == 1.0
+    raw = {"pre_text": ["p"], "post_text": [], "table": [["", "2020"], ["x", "1"], ["y", "2"]],
+           "qa": {"gold_inds": {"table_0": "h", "table_2": "y", "text_1": "fact"}}}
+    assert oracle_context(raw) == "Text: fact\nTable:\n | 2020\n--- | ---\ny | 2"
+
+
 def test_full_loop_resume_and_eval(tmp_path):
     cfg = load_config(ROOT / "configs" / "acelite_fake.yaml", parse_overrides(["train.questions=32"]))
     s = train_run(cfg, str(tmp_path / "run"))

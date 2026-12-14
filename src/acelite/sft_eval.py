@@ -228,3 +228,105 @@ def run_sft_eval(out_dir: str, model, limit: int = 0, commit=None, data_dir: Pat
     report = render(rows)
     print("\n" + report)
     return report
+
+
+# ---- benchmark: the adapter with its best setup on several datasets ------------------------------
+def oracle_context(raw: dict) -> str:
+    """build_sft_data.oracle_context: gold text facts + header and gold table rows; table_0 references
+    dropped; the whole page when nothing usable is cited."""
+    gold = dict((raw.get("qa") or {}).get("gold_inds") or {})
+    table = raw.get("table") or []
+    texts = [str(v).strip() for k, v in gold.items() if str(k).startswith("text_")]
+    ids = sorted({int(str(k).split("_", 1)[1]) for k in gold if str(k).startswith("table_")})
+    ids = [i for i in ids if 0 < i < len(table)]
+    parts = (["Text: " + " ".join(t for t in texts if t)] if texts else []) + (
+        [f"Table:\n{table_to_markdown([table[0]] + [table[i] for i in ids])}"] if ids else [])
+    return "\n".join(parts) if parts else full_context(raw)
+
+
+BENCH_TASKS = [
+    {"name": "vinumqa_dev", "data": "", "split": "dev", "context": "full"},
+    {"name": "finqa_dev_oracle", "data": "finqa", "split": "dev", "context": "oracle"},  # = the model card setup
+    {"name": "finqa_dev", "data": "finqa", "split": "dev", "context": "full"},
+    {"name": "finqa_test", "data": "finqa", "split": "test", "context": "full"},
+]
+
+
+def run_sft_bench(out_dir: str, model, tasks=None, samples: int = 5, temperature: float = 0.7, limit: int = 0,
+                  commit=None, data_root: Path = DATA_DIR.parent) -> str:
+    """For each task: sft greedy, + repair, + self-consistency (samples answers, majority vote on the value)."""
+    from .generator import vote
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for task in tasks or BENCH_TASKS:
+        t0 = time.time()
+        data_dir = data_root / (task["data"] or "data")
+        raws = json.loads((data_dir / f"{task['split']}.json").read_text(encoding="utf-8"))
+        items = load_split(task["split"], data_dir)
+        if limit:
+            raws, items = raws[:limit], items[:limit]
+        assert all(str(r.get("id")) == it.qid for r, it in zip(raws, items))
+        bank = ExampleBank(load_split("train", data_dir), 3)
+        ctx = oracle_context if task["context"] == "oracle" else full_context
+        messages = [build_messages(it.question, ctx(r), [], format_examples(bank.nearest(it)))
+                    for r, it in zip(raws, items)]
+        prompts = [model.prompt(m, False) for m in messages]
+        greedy = [score(it, o[0]) for it, o in zip(items, model.generate(prompts, MAX_NEW_TOKENS, 0.0, lora="sft"))]
+        repaired = [dict(r) for r in greedy]
+        todo = [i for i, r in enumerate(repaired) if r["value"] is None]
+        if todo:
+            fix = [model.prompt(messages[i] + [
+                {"role": "assistant", "content": repaired[i]["raw"].strip() or "(empty)"},
+                {"role": "user", "content": REPAIR_MESSAGE.format(
+                    reason=REPAIR_REASONS[why_rejected(repaired[i]["program"])])}], False) for i in todo]
+            for i, o in zip(todo, model.generate(fix, MAX_NEW_TOKENS, 0.0, lora="sft")):
+                new = score(items[i], o[0])
+                if new["value"] is not None:
+                    repaired[i] = dict(new, raw=repaired[i]["raw"] + "\n=== REPAIR ===\n" + o[0], repaired=True)
+        k = samples - 1
+        sampled = model.generate([p for p in prompts for _ in range(k)], MAX_NEW_TOKENS, temperature, lora="sft")
+        voted = []
+        for j, (it, r) in enumerate(zip(items, repaired)):
+            cands = [(r["program"], r["value"], True)]
+            for raw, _, _ in sampled[j * k:(j + 1) * k]:
+                program = extract_program(raw)
+                cands.append((program, execute(program, it.table) if program else None, False))
+            program, value, votes = vote(cands)
+            v = dict(r, votes=votes)
+            if program != r["program"]:
+                v.update(program=program, value=value, ea=ea_match(value, it.gold_val), pa=pa_match(program, it.program),
+                         plan_ok=parent_strategy(program or "") == parent_strategy(it.program))
+            voted.append(v)
+        for variant, recs in (("greedy", greedy), ("repair", repaired), (f"repair_sc{samples}", voted)):
+            name = f"{task['name']}_{variant}"
+            write_json(out / f"{name}.json", recs)
+            row = {"name": name, "task": task, **summarize(recs)}
+            if variant != "greedy":
+                row["vs_base"] = dict(mcnemar([r["ea"] for r in recs], [r["ea"] for r in greedy]),
+                                      ea=row["ea"] - sum(r["ea"] for r in greedy) / len(greedy))
+            rows.append(row)
+        rows[-1]["minutes"] = round((time.time() - t0) / 60, 1)
+        write_json(out / "sft_bench.json", rows)
+        report = render_bench(rows, samples)
+        (out / "report.md").write_text(report, encoding="utf-8")
+        print("\n".join(report.splitlines()[-3:]), flush=True)
+        if commit:
+            commit()
+    return render_bench(rows, samples)
+
+
+def render_bench(rows: list[dict], samples: int) -> str:
+    lines = ["# FinQA SFT LoRA (checkpoint-80) benchmark", "",
+             f"Base {BASE_MODEL} + {ADAPTER_REPO}; its own two-line prompt, 3 kNN examples from the dataset's "
+             f"train split, greedy; repair = one repair turn; sc = {samples} answers (greedy + {samples - 1} at "
+             "temperature 0.7), majority vote on the executed value. ΔEA is against greedy.", "",
+             "| Run | n | EA | PA | ΔEA vs greedy (p) | Not run | Plan acc. |",
+             "|---|---:|---:|---:|---|---:|---:|"]
+    for r in rows:
+        d = r.get("vs_base")
+        delta = f"{100 * d['ea']:+.2f} ({d['p_value']:g})" if d else "-"
+        lines.append(f"| {r['name']} | {r['n']} | {100 * r['ea']:.2f} | {100 * r['pa']:.2f} | {delta} | "
+                     f"{r['not_run']} | {100 * r['plan_accuracy']:.1f} |")
+    return "\n".join(lines) + "\n"

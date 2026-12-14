@@ -36,6 +36,32 @@ class Prediction:
         return asdict(self)
 
 
+def vote(cands: list[tuple]) -> tuple:
+    """
+    cands: (program, value, is_greedy). Majority vote on the value (EA tolerance); a tie goes to the
+    group holding the greedy answer, whose program is then kept; otherwise the group's most common
+    program. Returns (program, value, group sizes). With no runnable candidate: the greedy one.
+    """
+    groups: list[list] = []
+    for program, value, greedy in cands:
+        if value is None:
+            continue
+        group = next((g for g in groups if ea_match(value, g[0][1])), None)
+        if group is None:
+            groups.append(group := [])
+        group.append((program, value, greedy))
+    greedy = next(c for c in cands if c[2])
+    if not groups:
+        return greedy[0], greedy[1], []
+    best = max(groups, key=lambda g: (len(g), any(m[2] for m in g)))
+    sizes = sorted((len(g) for g in groups), reverse=True)
+    if any(m[2] for m in best):
+        return greedy[0], greedy[1], sizes
+    programs = [m[0] for m in best]
+    program = max(programs, key=programs.count)
+    return program, next(m[1] for m in best if m[0] == program), sizes
+
+
 class Cache:
     """Append-only JSONL keyed by hash(model, settings, prompt): safe on a Modal volume, resumable."""
 
@@ -127,23 +153,10 @@ class Generator:
                 cut = thinking and tout >= cap and "</think>" not in raw
                 program = None if cut else extract_program(raw)
                 cands.append((program, execute(program, it.table) if program else None, False))
-            groups: list[list] = []
-            for program, value, greedy in cands:
-                if value is None:
-                    continue
-                group = next((g for g in groups if ea_match(value, g[0][1])), None)
-                if group is None:
-                    groups.append(group := [])
-                group.append((program, value, greedy))
-            if not groups:
-                continue
-            best = max(groups, key=lambda g: (len(g), any(m[2] for m in g)))
-            p.votes = sorted((len(g) for g in groups), reverse=True)
-            if any(m[2] for m in best):
+            program, value, p.votes = vote(cands)
+            if program == p.program:
                 continue                                # the greedy answer won: nothing changes
-            programs = [m[0] for m in best]
-            program = max(programs, key=programs.count)
-            p.program, p.value = program, execute(program, it.table)
+            p.program, p.value = program, value
             p.ea, p.pa = ea_match(p.value, it.gold_val), pa_match(program, it.program)
 
     def _score(self, item: Item, program, raw, ids, tin, tout, truncated) -> Prediction:

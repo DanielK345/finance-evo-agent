@@ -189,6 +189,30 @@ def compare(run_id: str, config: str = "configs/compare_generator.yaml", limit: 
     _save(run_id, "report.md", compare_remote.remote(run_id, config, limit))
 
 
+@app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=int(MAX_HOURS * 3600), secrets=secrets,
+              volumes=VOLUMES)
+def sft_bench_remote(run_id: str, samples: int, limit: int) -> str:
+    _enter()
+    from huggingface_hub import snapshot_download
+
+    from src.acelite.model import SGLangModel
+    from src.acelite.sft_eval import ADAPTER_REPO, BASE_MODEL, run_sft_bench
+
+    adapter = snapshot_download(ADAPTER_REPO, allow_patterns=["adapter_config.json", "adapter_model.safetensors"])
+    model = SGLangModel(BASE_MODEL, 0.7, 8192, loras={"sft": adapter})
+    try:
+        return run_sft_bench(f"{REMOTE_ROOT}/{run_id}", model, samples=samples, limit=limit, commit=runs.commit,
+                             data_root=Path("/app"))
+    finally:
+        runs.commit()
+
+
+@app.local_entrypoint()
+def sft_bench(run_id: str = "sft_bench", samples: int = 5, limit: int = 0):
+    """checkpoint-80 with repair and self-consistency on ViNumQA dev and FinQA dev (oracle, full) and test."""
+    _save(run_id, "report.md", sft_bench_remote.remote(run_id, samples, limit))
+
+
 @app.local_entrypoint()
 def sft_eval(run_id: str = "sft_eval", limit: int = 0):
     """The FinQA SFT LoRA (src/acelite/sft_eval.py) on ViNumQA dev: base, sft, sft + repair."""
