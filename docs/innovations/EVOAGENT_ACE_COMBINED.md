@@ -597,6 +597,9 @@ All of steps 2–8 run end to end offline with a fake model (`configs/ace_vi_fak
 
 ### 8.3 Running
 
+A step-by-step guide in Vietnamese, from account setup to the Kaggle submission, is in
+[EVOACE_RUN_GUIDE.md](EVOACE_RUN_GUIDE.md).
+
 Offline, no GPU (checks wiring, traces and evidence; the numbers mean nothing):
 
 ```bash
