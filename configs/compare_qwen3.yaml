@@ -1,0 +1,9 @@
+# The 2_brief prompt on Qwen/Qwen3-4B-Instruct-2507 (bf16) instead of Qwen3.5-4B-AWQ, no playbook,
+# full dev. Same variants as acelite/gen_v1, so results pair question by question.
+config: configs/acelite.yaml
+variants:
+  - name: brief
+    set: {model: {name: Qwen/Qwen3-4B-Instruct-2507}, generator: {prompt: ace_vi, reasoning: brief, examples: 0, repair: false}}
+  - name: brief_knn_repair
+    set: {model: {name: Qwen/Qwen3-4B-Instruct-2507}, generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true}}
+    against: brief
