@@ -70,10 +70,15 @@ class RetrievalCfg:
 
 @dataclass
 class ReflectorCfg:
-    backend: str = "qwen"         # qwen (same SGLang engine) | openai (OpenAI-compatible API) | fake
-    api_model: str = "gpt-4o-mini"
-    api_base: str = "https://api.openai.com/v1"
-    api_key_env: str = "OPENAI_API_KEY"
+    # deepseek (DeepSeek API) | openai (any OpenAI-compatible API) | qwen (the generator's SGLang engine) | fake
+    backend: str = "deepseek"
+    # Empty = the provider's default (src/ace/reflector.py::API_PROVIDERS):
+    # deepseek -> deepseek-flash at https://api.deepseek.com, key $DEEPSEEK_API_KEY.
+    api_model: str = ""
+    api_base: str = ""
+    api_key_env: str = ""
+    thinking: str = "disabled"    # deepseek only: disabled | enabled (enabled ignores temperature, costs more tokens)
+    reasoning_effort: str = ""    # deepseek thinking mode: low | high | max ("" = API default)
     temperature: float = 0.0
     max_tokens: int = 600
     max_rule_chars: int = 180
@@ -81,8 +86,10 @@ class ReflectorCfg:
     workers: int = 8
     counterfactual_min_processed: int = 30
     max_counterfactuals: int = 3
-    price_in_per_mtok: float = 0.15   # for cost accounting of API backends (USD per 1M tokens)
-    price_out_per_mtok: float = 0.60
+    # Cost accounting of API backends, USD per 1M tokens. None = the provider's table for api_model.
+    price_cache_hit_per_mtok: Optional[float] = None
+    price_in_per_mtok: Optional[float] = None
+    price_out_per_mtok: Optional[float] = None
 
 
 @dataclass

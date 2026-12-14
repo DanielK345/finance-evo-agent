@@ -550,6 +550,8 @@ Estimate from a smoke run instead of guessing:
 
 1. **Reflector backend:** a hosted API (better rules, adds API cost, must be
    disclosed) or the self-hosted Qwen (free on the same GPU, weaker rules).
+   *Decided:* DeepSeek API (`deepseek-flash`, non-thinking) is the default;
+   see 8.3.
 2. **Generator size:** stay on the 4B AWQ on A10G, or move to an 8B on
    L40S/A100. This changes the GPU cost and makes earlier results
    incomparable.
@@ -585,7 +587,8 @@ All of steps 2–8 run end to end offline with a fake model (`configs/ace_vi_fak
 | `src/ace/diagnosis.py` | Rule-based failure diagnosis → playbook section |
 | `src/ace/playbook.py`, `retrieval.py` | Playbook (5 sections, ≤ 30 bullets, tiers, lift EMA); hybrid retrieval (semantic + syllable BM25 + value + freshness) |
 | `src/ace/runner.py` | Batched generation with a prompt-hash JSONL cache |
-| `src/ace/gate.py`, `reflector.py`, `curator.py` | Quality gate, inner reflector (qwen / openai / fake), curator stages S0–S4 |
+| `src/ace/gate.py`, `reflector.py`, `curator.py` | Quality gate, reflector (deepseek / openai / qwen / fake), curator stages S0–S4 |
+| `src/ace/dotenv.py`, `.env.example` | Loads API keys from `.env` (gitignored) |
 | `src/ace/loop.py` | Inner pass: mini-batches, Verify-Iterate, maintenance, checkpoints, early stop, resume |
 | `src/ace/evoace.py` | Outer loop: variants `control` / `B` / `A`, proposals, promotion and demotion, evidence |
 | `src/ace/report.py` | Exact McNemar, standard error, `report.md`, multi-seed aggregate |
@@ -601,6 +604,25 @@ python ace_main.py train --config configs/ace_vi_fake.yaml --out runs/evoace/fak
 python ace_main.py eval --run-dir runs/evoace/fake/seed_42 --split dev
 pytest tests/test_evoace.py tests/test_modal_ace.py
 ```
+
+**Reflector.** The reflector is the DeepSeek API: model `deepseek-flash`,
+thinking mode off, JSON output. It writes the inner rules, the demotion rules
+and the outer reflection. The generator and the scaffold proposer stay on
+Qwen.
+
+To set it up, copy `.env.example` to `.env` and fill in `DEEPSEEK_API_KEY`.
+`ace_main.py` and `run_modal_ace.py` read that file. `run_modal_ace.py` sends
+only the API keys to Modal, as an ephemeral secret, and `.env` is never copied
+into the image. A missing key stops the run before any GPU starts.
+
+Other choices:
+
+- `--overrides "reflector.api_model=deepseek-v4-pro"` for the larger model.
+- `"reflector.thinking=enabled"` to turn on reasoning.
+- `"reflector.backend=qwen"` to go back to the local Qwen reflector.
+
+Costs in `report.md` use DeepSeek's peak prices, so they are an upper bound.
+Off-peak prices are half.
 
 On Modal (secret `huggingface` as for `run_modal.py`):
 
@@ -618,7 +640,7 @@ modal run run_modal_ace.py::ace_eval --run-id a_v1 --seed 42 --split test   # su
 - `--overrides "outer.T=2;data.train_slice=200"` changes config keys.
 - Starting the same `--run-id` again resumes every seed; `--fresh` deletes them first.
 - `EVOACE_GPU=A100` changes the GPU.
-- `EVOACE_OPENAI_SECRET=<secret name>` together with `--overrides "reflector.backend=openai"` uses an API reflector.
+- `EVOACE_API_SECRET=<secret name>` attaches a Modal secret created in the dashboard, instead of the keys from `.env`.
 - `ace_report --export-proof` copies the best seed's `evolution_proof.json` to the repo root, like `run_modal.py::get_proof`.
 
 ### 8.4 Evidence written by every run

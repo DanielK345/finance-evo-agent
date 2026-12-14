@@ -2,6 +2,6 @@
 # A/B, dedup, quota and maintenance. Run 3 seeds with run_modal_ace.py::ace_train.
 run: {variant: B, name: evoace_b}
 model: {name: QuantTrio/Qwen3.5-4B-AWQ, gpu_memory_utilization: 0.7}
-reflector: {backend: qwen}
+reflector: {backend: deepseek}   # deepseek-flash, key DEEPSEEK_API_KEY from .env; {backend: qwen} = local Qwen
 data: {train_slice: 600, holdout_size: 100}
 schedule: {batch_size: 16, eval_every: 60, patience: 8}

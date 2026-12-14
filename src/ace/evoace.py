@@ -49,7 +49,7 @@ from .config import EvoACEConfig, load_config
 from .curator import Candidate, Curator
 from .loop import InnerPass, split_train, stratified_slice
 from .playbook import Playbook
-from .reflector import InnerReflector, build_demotion_prompt
+from .reflector import API_BACKENDS, InnerReflector, build_demotion_prompt, check_api_key, reflector_model_name
 from .report import mcnemar, render_report, standard_error
 from .retrieval import BulletRetriever, make_embedder
 from .runner import GenCache, Item, Prediction, Runner, items_from_rows, summarize
@@ -259,6 +259,8 @@ class EvoACE:
         data_dir: Path = DATA_DIR,
     ):
         self.cfg = cfg
+        if cfg.run.variant != "control":
+            check_api_key(cfg.reflector)  # fail before loading the model onto the GPU
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
         self.scaffold_path = scaffold_path
@@ -307,7 +309,7 @@ class EvoACE:
             "model": self.cfg.model.name if self.cfg.model.backend != "fake" else "fake-model",
             "model_backend": self.cfg.model.backend,
             "reflector_backend": self.cfg.reflector.backend,
-            "reflector_model": self.cfg.reflector.api_model if self.cfg.reflector.backend == "openai" else self.cfg.model.name,
+            "reflector_model": reflector_model_name(self.cfg.reflector, self.cfg.model.name),
             "embedder": self.cfg.retrieval.embedder,
             "gpu": _gpu_name(),
             "python": platform.python_version(),
@@ -414,18 +416,33 @@ class EvoACE:
             lines += [f"  - {b['text']} (lift {b['lift_ema']})" for b in stats["tier1"]]
         message = "\n".join(lines)
         meta_tokens = 0
+        usage = {"backend": "rule", "model": "", "calls": 0, "tokens_in": 0, "tokens_out": 0, "cost_usd": 0.0}
         hypothesis = summary = None
         if self.cfg.outer.reflect_with_model:
             from src.reflector.models import ReflectionSchema
             from src.reflector.prompts import SYSTEM_REFLECT
 
-            prompt = self.model.format_prompt(system_message=SYSTEM_REFLECT, user_message=message, enable_thinking=False)
             try:
-                raw = self.model.generate_text(prompt, max_new_tokens=512, temperature=0.0,
-                                               guided_json=ReflectionSchema.model_json_schema())
+                if self.cfg.reflector.backend in API_BACKENDS:
+                    # The same API reflector as the inner loop. JSON mode needs an example of the format.
+                    system = SYSTEM_REFLECT + (
+                        '\n\nReturn one json object, for example: {"accuracy_by_type": {"subtraction": 0.5}, '
+                        '"failure_patterns": ["..."], "hypothesis": "...", "summary": "..."}'
+                    )
+                    api = self._reflector(self.out / "ace" / f"iter_{scaffold.metadata.iteration:03d}" / "outer_reflector_calls.jsonl")
+                    raw = api.complete(system, message, {"outer_iter": scaffold.metadata.iteration, "qid": "outer_reflection"},
+                                       max_tokens=900) or ""
+                    usage = api.stats()
+                    meta_tokens = usage["tokens_in"] + usage["tokens_out"]
+                else:
+                    prompt = self.model.format_prompt(system_message=SYSTEM_REFLECT, user_message=message, enable_thinking=False)
+                    raw = self.model.generate_text(prompt, max_new_tokens=512, temperature=0.0,
+                                                   guided_json=ReflectionSchema.model_json_schema())
+                    meta_tokens = self.model.count_tokens(message) + self.model.count_tokens(raw)
                 data = ReflectionSchema(**json.loads(raw))
                 hypothesis, summary = data.hypothesis, data.summary
-                meta_tokens = self.model.count_tokens(message) + self.model.count_tokens(raw)
+                if usage["backend"] == "rule":
+                    usage.update(backend=self.cfg.reflector.backend, calls=1)
             except Exception as exc:
                 logger.warning("Outer reflection with the model failed (%s); using the deterministic summary.", type(exc).__name__)
         if not hypothesis:
@@ -441,6 +458,7 @@ class EvoACE:
             summary=summary,
             raw_response=message,
         )
+        self._outer_usage = usage
         return refl, meta_tokens
 
     def _promotions(self, playbook: Playbook, t: int) -> list[str]:
@@ -593,11 +611,14 @@ class EvoACE:
             "reflector": stats["reflector"],
             "runner": stats["runner"],
         })
-        self.history.append_strategy(scaffold)
-        (self.out / f"iter_{t:03d}_strategy.json").write_text(scaffold.to_json(), encoding="utf-8")
+        refl = None
         if cfg.run.variant == "A" and t < T - 1:
             refl, meta_tokens = self._outer_reflection(scaffold, stats)
             scaffold.metadata.token_cost_claude += meta_tokens
+            scaffold.metadata.extra["outer_reflector"] = self._outer_usage
+        self.history.append_strategy(scaffold)
+        (self.out / f"iter_{t:03d}_strategy.json").write_text(scaffold.to_json(), encoding="utf-8")
+        if refl is not None:
             self.history.append_reflection(refl)
             _write_json(self.out / f"iter_{t:03d}_reflection.json", refl.to_dict())
         self._leaderboard()
@@ -639,6 +660,7 @@ class EvoACE:
         return {
             "run_name": self.cfg.run.name, "variant": self.cfg.run.variant, "seed": self.cfg.run.seed,
             "model": m["model"], "gpu": m["gpu"], "reflector_backend": m["reflector_backend"],
+            "reflector_model": m.get("reflector_model"),
             "commit": m["commit"], "config_hash": m["config_hash"], "data_sizes": m["data_sizes"],
             "wall_seconds": round(self._elapsed(), 1),
         }
@@ -669,7 +691,10 @@ class EvoACE:
                 "outer_events": x.get("outer_events"),
             })
             r = x.get("runner") or {}
-            f = x.get("reflector") or {}
+            f = dict(x.get("reflector") or {})
+            o = x.get("outer_reflector") or {}
+            for k in ("calls", "tokens_in", "tokens_out", "cost_usd"):
+                f[k] = f.get(k, 0) + o.get(k, 0)
             totals.update({"generator_calls": r.get("generation_calls", 0), "tokens_in": r.get("tokens_in", 0),
                            "tokens_out": r.get("tokens_out", 0), "reflector_calls": f.get("calls", 0),
                            "reflector_tokens_in": f.get("tokens_in", 0), "reflector_tokens_out": f.get("tokens_out", 0)})

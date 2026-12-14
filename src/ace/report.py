@@ -51,7 +51,7 @@ def render_report(proof: dict) -> str:
         f"# EvoACE run report — {proof.get('run_name', '')} (variant {proof.get('variant')}, seed {proof.get('seed')})",
         "",
         f"- Status: **{proof.get('status')}**",
-        f"- Model: `{proof.get('model')}` on {proof.get('gpu') or 'unknown GPU'}; reflector: `{proof.get('reflector_backend')}`",
+        f"- Model: `{proof.get('model')}` on {proof.get('gpu') or 'unknown GPU'}; reflector: `{proof.get('reflector_backend')}` (`{proof.get('reflector_model')}`)",
         f"- Commit: `{proof.get('commit')}`; config hash `{proof.get('config_hash')}`",
         f"- Wall time: {_duration(proof.get('wall_seconds', 0))}",
         "",

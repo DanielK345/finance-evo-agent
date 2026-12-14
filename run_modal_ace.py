@@ -20,10 +20,15 @@ the same run_id and seed are started again.
     modal run run_modal_ace.py::ace_get --run-id evoace_v1         # downloads every trace to runs/evoace/
     modal run run_modal_ace.py::ace_eval --run-id evoace_v1 --seed 42 --split test   # submission.csv
 
+The reflector is DeepSeek (deepseek-flash) by default. Put DEEPSEEK_API_KEY in
+.env at the repo root (see .env.example): this file reads it on your machine and
+sends only the API keys to Modal as an ephemeral secret. .env is never copied
+into the image.
+
 Environment knobs, read on your machine when the app is built:
-    EVOACE_GPU=A100            GPU type (default A10G)
-    EVOACE_OPENAI_SECRET=openai  name of a Modal secret holding OPENAI_API_KEY,
-                               for reflector.backend=openai (default: not attached)
+    EVOACE_GPU=A100              GPU type (default A10G)
+    EVOACE_API_SECRET=<name>     also attach a Modal secret created in the dashboard
+                                 (instead of, or in addition to, .env)
 """
 
 import json
@@ -38,6 +43,7 @@ RUNS_VOLUME = "evoagent-runs"
 REMOTE_ROOT = "/runs/evoace"
 LOCAL_ROOT = Path("runs") / "evoace"
 GPU = os.environ.get("EVOACE_GPU", "A10G")
+API_KEY_VARS = ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
 
 app = modal.App(APP_NAME)
 
@@ -57,7 +63,7 @@ image = (
         ".",
         remote_path="/evoagent",
         ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders", "linux_venv*",
-                "temp_download", "submission*.csv"],
+                "temp_download", "submission*.csv", ".env", ".env.*"],  # never bake keys into the image
     )
 )
 
@@ -65,8 +71,19 @@ runs = modal.Volume.from_name(RUNS_VOLUME, create_if_missing=True)
 hf_cache = modal.Volume.from_name("evoace-hf-cache", create_if_missing=True)
 
 secrets = [modal.Secret.from_name("huggingface")]
-if os.environ.get("EVOACE_OPENAI_SECRET"):
-    secrets.append(modal.Secret.from_name(os.environ["EVOACE_OPENAI_SECRET"]))
+if modal.is_local():
+    # Only on your machine: the container gets the keys from the secret, not from a file.
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from src.ace.dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+    _keys = {k: os.environ[k] for k in API_KEY_VARS if os.environ.get(k)}
+    if _keys:
+        secrets.append(modal.Secret.from_dict(_keys))
+    if os.environ.get("EVOACE_API_SECRET"):
+        secrets.append(modal.Secret.from_name(os.environ["EVOACE_API_SECRET"]))
 
 VOLUMES = {"/runs": runs, "/hf-cache": hf_cache}
 
@@ -248,6 +265,22 @@ def _show(result: dict) -> None:
     print(f"Saved locally: {local}/report.md, evoace_proof.json, evolution_proof.json, manifest.json")
 
 
+def _preflight(config: str, overrides: str) -> None:
+    """Stop before starting a GPU container if the reflector's API key is missing here."""
+    from src.ace.config import load_config
+    from src.ace.reflector import check_api_key, reflector_model_name
+
+    cfg = load_config(config, _parse_overrides(overrides))
+    if cfg.run.variant == "control":
+        return
+    if cfg.reflector.backend in ("deepseek", "openai") and os.environ.get("EVOACE_API_SECRET"):
+        print(f"Reflector: {cfg.reflector.backend} ({reflector_model_name(cfg.reflector)}), key from Modal secret "
+              f"{os.environ['EVOACE_API_SECRET']}")
+        return
+    check_api_key(cfg.reflector)
+    print(f"Reflector: {cfg.reflector.backend} ({reflector_model_name(cfg.reflector, cfg.model.name)})")
+
+
 def _wipe(run_id: str, seeds: list[int]) -> None:
     """Delete seed directories on the volume before a fresh start (never inside a retried function)."""
     for s in seeds:
@@ -279,6 +312,7 @@ def ace_check(seed: int = 42):
 @app.local_entrypoint()
 def ace_smoke(seed: int = 42, overrides: str = ""):
     """Small real run on one GPU: variant B, ~64 train questions, 120 dev questions."""
+    _preflight("configs/ace_vi_smoke.yaml", overrides)
     _wipe("smoke", [seed])
     _show(train.remote("smoke", seed, "configs/ace_vi_smoke.yaml", "", overrides, _git_commit()))
 
@@ -293,6 +327,7 @@ def ace_train(run_id: str, seeds: str = "42", config: str = "configs/evoace_vi.y
     seed_list = [int(s) for s in seeds.replace(" ", "").split(",") if s]
     commit = _git_commit()
     print(f"EvoACE {run_id}: seeds {seed_list}, config {config}, GPU {GPU}, commit {commit or '?'}")
+    _preflight(config, overrides)
     if fresh:
         _wipe(run_id, seed_list)
     args = [(run_id, s, config, scaffold, overrides, commit) for s in seed_list]

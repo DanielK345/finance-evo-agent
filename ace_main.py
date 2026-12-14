@@ -28,6 +28,9 @@ warnings.filterwarnings("ignore", message="resource_tracker")
 
 
 def main() -> None:
+    from src.ace.dotenv import load_dotenv
+
+    load_dotenv()  # DEEPSEEK_API_KEY etc. from .env at the repo root; existing env vars win
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 

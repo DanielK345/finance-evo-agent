@@ -6,12 +6,14 @@ constants, no greater/exp, decimal ratios), with cluster hints, diagnosis
 blocks, counterfactual solved cases and Verify-Iterate feedback.
 
 Backends:
-    qwen    the same SGLang engine as the generator; all prompts of a
-            mini-batch go out in ONE batched call (model.generate_texts)
-    openai  any OpenAI-compatible Chat Completions endpoint, called
-            concurrently from a thread pool with retries; the key comes from
-            an environment variable and is never logged
-    fake    the offline FakeModel (tests)
+    deepseek  the DeepSeek API (default; deepseek-flash, non-thinking, JSON mode)
+    openai    any other OpenAI-compatible Chat Completions endpoint
+              Both API backends are called concurrently from a thread pool with
+              retries. The key comes from an environment variable (put it in
+              .env at the repo root) and is never logged.
+    qwen      the same SGLang engine as the generator; all prompts of a
+              mini-batch go out in ONE batched call (model.generate_texts)
+    fake      the offline FakeModel (tests)
 
 Every call is logged to reflector_calls.jsonl with tokens, latency and cost.
 """
@@ -218,6 +220,108 @@ def parse_reflection(text: str) -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------------
+# API providers
+# ---------------------------------------------------------------------------
+
+# Defaults per provider. Prices are USD per 1M tokens as (cache hit, cache miss, output).
+# DeepSeek: api-docs.deepseek.com/quick_start/pricing, read 2026-12-14. These are the PEAK
+# rates (01:00-04:00 and 06:00-10:00 UTC on weekdays); off-peak is half, so reported costs
+# are an upper bound. deepseek-chat / deepseek-reasoner were retired on 2026-07-24.
+API_PROVIDERS = {
+    "deepseek": {
+        "api_base": "https://api.deepseek.com",
+        "api_model": "deepseek-flash",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "prices": {"deepseek-flash": (0.006, 0.30, 1.20), "deepseek-v4-pro": (0.044, 1.32, 3.96)},
+    },
+    "openai": {
+        "api_base": "https://api.openai.com/v1",
+        "api_model": "gpt-4o-mini",
+        "api_key_env": "OPENAI_API_KEY",
+        "prices": {"gpt-4o-mini": (0.075, 0.15, 0.60)},
+    },
+}
+API_BACKENDS = tuple(API_PROVIDERS)
+# DeepSeek's JSON mode requires the word "json" in the prompt; harmless elsewhere.
+_JSON_HINT = "\n\n(Định dạng đầu ra: một đối tượng json duy nhất.)"
+
+
+@dataclass
+class ApiSettings:
+    provider: str
+    base: str
+    model: str
+    key_env: str
+    price_hit: float
+    price_in: float
+    price_out: float
+    extra: dict
+    timeout: int
+
+
+def resolve_api(cfg) -> ApiSettings:
+    """Provider defaults filled in from cfg (an empty field means the default)."""
+    if cfg.backend not in API_PROVIDERS:
+        raise ValueError(f"{cfg.backend!r} is not an API backend ({', '.join(API_BACKENDS)}).")
+    prov = API_PROVIDERS[cfg.backend]
+    model = cfg.api_model or prov["api_model"]
+    table = prov["prices"].get(model)
+    if table is None and None in (cfg.price_in_per_mtok, cfg.price_out_per_mtok):
+        logger.warning("No price table for reflector model %s; set reflector.price_*_per_mtok. Cost is counted as 0.", model)
+    hit, miss, out = table or (0.0, 0.0, 0.0)
+    extra: dict = {}
+    timeout = 120
+    if cfg.backend == "deepseek":
+        thinking = (cfg.thinking or "disabled").lower()
+        if thinking not in ("disabled", "enabled"):
+            raise ValueError(f"reflector.thinking must be disabled or enabled, not {cfg.thinking!r}")
+        extra["thinking"] = {"type": thinking}
+        if thinking == "enabled":
+            timeout = 600
+            if cfg.reasoning_effort:
+                extra["reasoning_effort"] = cfg.reasoning_effort
+    return ApiSettings(
+        provider=cfg.backend,
+        base=(cfg.api_base or prov["api_base"]).rstrip("/"),
+        model=model,
+        key_env=cfg.api_key_env or prov["api_key_env"],
+        price_hit=cfg.price_cache_hit_per_mtok if cfg.price_cache_hit_per_mtok is not None else hit,
+        price_in=cfg.price_in_per_mtok if cfg.price_in_per_mtok is not None else miss,
+        price_out=cfg.price_out_per_mtok if cfg.price_out_per_mtok is not None else out,
+        extra=extra,
+        timeout=timeout,
+    )
+
+
+def reflector_model_name(cfg, generator_name: str = "") -> str:
+    if cfg.backend in API_PROVIDERS:
+        return resolve_api(cfg).model
+    return generator_name if cfg.backend == "qwen" else cfg.backend
+
+
+def check_api_key(cfg) -> None:
+    """Fail before loading the GPU model if an API reflector has no key."""
+    if cfg.backend not in API_PROVIDERS:
+        return
+    api = resolve_api(cfg)
+    if not os.environ.get(api.key_env):
+        raise RuntimeError(
+            f"reflector.backend={cfg.backend} needs ${api.key_env}. Put {api.key_env}=... in .env at the repo root "
+            f"(see .env.example) or export it. On Modal, run_modal_ace.py sends it from your local .env."
+        )
+
+
+def _cost(api: ApiSettings, usage: dict) -> float:
+    tin = int(usage.get("prompt_tokens", 0))
+    hit = usage.get("prompt_cache_hit_tokens")  # DeepSeek
+    if hit is None:
+        hit = (usage.get("prompt_tokens_details") or {}).get("cached_tokens", 0)  # OpenAI
+    hit = min(int(hit or 0), tin)
+    tout = int(usage.get("completion_tokens", 0))
+    return (hit * api.price_hit + (tin - hit) * api.price_in + tout * api.price_out) / 1e6
+
+
+# ---------------------------------------------------------------------------
 # Backends
 # ---------------------------------------------------------------------------
 
@@ -234,15 +338,14 @@ class InnerReflector:
         self.tokens_out = 0
         self.cost_usd = 0.0
         self.seconds = 0.0
+        if self.backend not in ("qwen", "fake") + API_BACKENDS:
+            raise ValueError(f"Unknown reflector backend {self.backend!r}")
         if self.backend in ("qwen", "fake") and model is None:
             raise ValueError("The qwen/fake reflector backend needs the generator model.")
-        if self.backend == "openai" and not os.environ.get(cfg.api_key_env):
-            raise RuntimeError(
-                f"reflector.backend=openai but ${cfg.api_key_env} is not set "
-                "(on Modal: create the secret and set EVOACE_OPENAI_SECRET)."
-            )
-        if self.backend not in ("qwen", "fake", "openai"):
-            raise ValueError(f"Unknown reflector backend {self.backend!r}")
+        self.api = resolve_api(cfg) if self.backend in API_BACKENDS else None
+        if self.api:
+            check_api_key(cfg)
+        self.model_name = self.api.model if self.api else self.backend
 
     # -- public -------------------------------------------------------------
     def reflect(self, prompts: list[str], meta: list[dict]) -> list[Optional[dict]]:
@@ -250,27 +353,25 @@ class InnerReflector:
         if not prompts:
             return []
         t0 = time.time()
-        if self.backend == "openai":
-            raw = self._openai_many(prompts)
+        if self.api:
+            raw = self._api_many(prompts)
         else:
-            raw = self._qwen_many(prompts)
+            raw = [(text, tin, tout, 0.0) for text, tin, tout in self._qwen_many(prompts)]
         elapsed = time.time() - t0
         self.seconds += elapsed
         out = []
-        for (text, tin, tout), m in zip(raw, meta):
+        for (text, tin, tout, cost), m in zip(raw, meta):
             parsed = parse_reflection(text)
             self.calls += 1
             self.tokens_in += tin
             self.tokens_out += tout
-            cost = 0.0
-            if self.backend == "openai":
-                cost = (tin * self.cfg.price_in_per_mtok + tout * self.cfg.price_out_per_mtok) / 1e6
-                self.cost_usd += cost
+            self.cost_usd += cost
             if parsed is None:
                 self.failures += 1
             self._log({
                 **m,
                 "backend": self.backend,
+                "model": self.model_name,
                 "tokens_in": tin,
                 "tokens_out": tout,
                 "cost_usd": round(cost, 6),
@@ -283,9 +384,29 @@ class InnerReflector:
             out.append(parsed)
         return out
 
+    def complete(self, system: str, user: str, meta: dict, max_tokens: Optional[int] = None) -> Optional[str]:
+        """One free-form JSON call on an API backend (used by the outer reflection). Logged like reflect()."""
+        if not self.api:
+            raise RuntimeError("complete() needs an API backend.")
+        t0 = time.time()
+        text, tin, tout, cost = self._api_one(user, system=system, max_tokens=max_tokens)
+        elapsed = time.time() - t0
+        self.seconds += elapsed
+        self.calls += 1
+        self.tokens_in += tin
+        self.tokens_out += tout
+        self.cost_usd += cost
+        if not text.strip():
+            self.failures += 1
+        self._log({**meta, "backend": self.backend, "model": self.model_name, "tokens_in": tin, "tokens_out": tout,
+                   "cost_usd": round(cost, 6), "batch_seconds": round(elapsed, 3), "parsed": bool(text.strip()),
+                   "raw_head": text[:300]})
+        return text or None
+
     def stats(self) -> dict:
         return {
             "backend": self.backend,
+            "model": self.model_name,
             "calls": self.calls,
             "parse_failures": self.failures,
             "tokens_in": self.tokens_in,
@@ -315,19 +436,28 @@ class InnerReflector:
             guided_json=InnerReflectionSchema.model_json_schema(),
         )
 
-    def _openai_one(self, prompt: str) -> tuple[str, int, int]:
-        body = json.dumps({
-            "model": self.cfg.api_model,
+    def _api_one(self, prompt: str, system: str = SYSTEM_INNER_REFLECT,
+                 max_tokens: Optional[int] = None) -> tuple[str, int, int, float]:
+        api = self.api
+        if "json" not in system + prompt:  # the literal lower-case word, to be safe
+            system = system + _JSON_HINT
+        payload = {
+            "model": api.model,
             "temperature": self.cfg.temperature,
-            "max_tokens": self.cfg.max_tokens,
+            "max_tokens": max_tokens or self.cfg.max_tokens,
             "response_format": {"type": "json_object"},
             "messages": [
-                {"role": "system", "content": SYSTEM_INNER_REFLECT},
+                {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
-        }).encode("utf-8")
-        url = self.cfg.api_base.rstrip("/") + "/chat/completions"
-        key = os.environ.get(self.cfg.api_key_env, "")
+            **api.extra,
+        }
+        if api.extra.get("thinking", {}).get("type") == "enabled":
+            # Reasoning tokens count against max_tokens.
+            payload["max_tokens"] = max(payload["max_tokens"], 8192)
+        body = json.dumps(payload).encode("utf-8")
+        url = api.base + "/chat/completions"
+        key = os.environ.get(api.key_env, "")
         delay = 2.0
         for attempt in range(5):
             req = urllib.request.Request(url, data=body, method="POST", headers={
@@ -335,26 +465,38 @@ class InnerReflector:
                 "Authorization": f"Bearer {key}",
             })
             try:
-                with urllib.request.urlopen(req, timeout=120) as resp:
+                with urllib.request.urlopen(req, timeout=api.timeout) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                 usage = data.get("usage") or {}
-                return (
-                    data["choices"][0]["message"]["content"] or "",
-                    int(usage.get("prompt_tokens", 0)),
-                    int(usage.get("completion_tokens", 0)),
-                )
-            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, KeyError, json.JSONDecodeError) as exc:
+                text = data["choices"][0]["message"].get("content") or ""
+                result = (text, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0)),
+                          _cost(api, usage))
+                if text.strip() or attempt == 4:
+                    return result
+                # DeepSeek's JSON mode can return blank content; the docs advise a retry.
+                logger.warning("Reflector API returned blank content (attempt %d/5); retrying.", attempt + 1)
+                with self._lock:
+                    self.cost_usd += result[3]
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, KeyError, IndexError,
+                    json.JSONDecodeError) as exc:
                 status = getattr(exc, "code", None)
-                logger.warning("Reflector API call failed (attempt %d/5, status=%s): %s", attempt + 1, status, type(exc).__name__)
-                if status in (400, 401, 403, 404):
-                    break
-                time.sleep(delay)
-                delay *= 2
-        return "", 0, 0
+                detail = ""
+                if isinstance(exc, urllib.error.HTTPError):
+                    try:
+                        detail = exc.read().decode("utf-8", "replace")[:300]
+                    except Exception:
+                        pass
+                logger.warning("Reflector API call failed (attempt %d/5, status=%s): %s %s",
+                               attempt + 1, status, type(exc).__name__, detail)
+                if status in (400, 401, 402, 403, 404, 422):
+                    break  # bad request, bad key, no balance, unknown model: retrying will not help
+            time.sleep(delay)
+            delay *= 2
+        return "", 0, 0, 0.0
 
-    def _openai_many(self, prompts: list[str]) -> list[tuple[str, int, int]]:
+    def _api_many(self, prompts: list[str]) -> list[tuple[str, int, int, float]]:
         with ThreadPoolExecutor(max_workers=max(1, self.cfg.workers)) as pool:
-            return list(pool.map(self._openai_one, prompts))
+            return list(pool.map(self._api_one, prompts))
 
 
 # ---------------------------------------------------------------------------
