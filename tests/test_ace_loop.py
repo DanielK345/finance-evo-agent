@@ -97,3 +97,25 @@ def test_inner_pass_resumes_mid_run(tmp_path, data):
     p2.run()
     steps = [json.loads(l) for l in (tmp_path / "ace" / "steps.jsonl").read_text(encoding="utf-8").splitlines()]
     assert len(steps) == 48 and len({s["qid"] for s in steps}) == 48
+
+
+def test_checkpoints_start_from_the_empty_playbook(tmp_path, data):
+    """A playbook that does not beat the control is never handed back (reference notebook behaviour)."""
+    cs, train, dev = data
+    cfg = _cfg()
+    _, p = _build(cfg, cs, train, dev, tmp_path)
+    p.state.empty_dev = {"ea": 0.60, "pa": 0.50, "plan_accuracy": 0.7}
+    p._seed_checkpoints()
+    assert all(p.state.best[n].get("empty") for n in ("composite", "ea", "pa"))
+    p.playbook.add("Khi hỏi tăng trưởng, dùng subtract(mới, cũ), divide(#0, cũ).", "pg", cluster="C01_pct_change")
+    # The smoke-run case: higher PA and composite, lower EA than the control.
+    updated = p._update_checkpoints({"ea": 0.59, "pa": 0.56, "plan_accuracy": 0.7})
+    assert "ea" not in updated and "pa" in updated
+    p.cfg.selection.final_checkpoint = "ea"
+    assert len(p.selected_playbook()) == 0
+    # A playbook that beats the control on EA (PA within the guard) is selected.
+    assert "ea" in p._update_checkpoints({"ea": 0.62, "pa": 0.49, "plan_accuracy": 0.7})
+    assert len(p.selected_playbook()) == 1
+    # EA up but PA far below the control: the lucky-EA guard refuses it.
+    p.state.best["ea"]["value"] = 0.62
+    assert "ea" not in p._update_checkpoints({"ea": 0.70, "pa": 0.40, "plan_accuracy": 0.7})

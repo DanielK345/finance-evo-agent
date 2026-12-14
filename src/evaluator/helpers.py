@@ -35,6 +35,17 @@ def cell_numbers(text: str) -> List[float]:
     return [n * scale for n in extract_numbers(text)]
 
 
+_QUOTES = "\"'`\u201c\u201d\u2018\u2019"
+
+
+def strip_label_quotes(label: str) -> str:
+    """'"quyết toán"' -> 'quyết toán' (models often quote row labels; the table never does)."""
+    label = label.strip()
+    while len(label) >= 2 and label[0] in _QUOTES and label[-1] in _QUOTES:
+        label = label[1:-1].strip()
+    return label
+
+
 def parse_literal(arg: str) -> float:
     """Program literal: '1,234' -> 1234.0, '20%' -> 0.2 (FinQA convention). Raises ValueError."""
     text = arg.strip().replace(",", "")

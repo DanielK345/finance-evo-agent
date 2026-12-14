@@ -97,3 +97,22 @@ def test_extract_program_formats():
     assert extract_program("```plaintext\nprogram: add(1, 2),\nadd(#0, 3)\n```") == "add(1, 2), add(#0, 3)"
     assert extract_program("Kết quả là\nsubtract(3, 1).") == "subtract(3, 1)"
     assert extract_program("no program here") is None
+
+
+def test_quoted_row_labels_execute_and_match():
+    from src.evaluator.metrics import canonical_program, execute_program, pa_match
+
+    table = [["", "2015", "2016"], ["quyết toán", "-10", "-12"]]
+    assert execute_program('table_average("quyết toán", none)', table) == pytest.approx(-11.0)
+    assert execute_program("table_sum(“quyết toán”, none)", table) == pytest.approx(-22.0)
+    assert canonical_program('table_average("quyết toán", none)') == canonical_program("table_average(quyết toán, none)")
+    assert pa_match("table_average('Quyết toán', none)", "table_average(quyết toán, none)")
+
+
+def test_evoace_prompt_has_no_invalid_escape():
+    from src.executor.prompts import build_messages, build_prompt, output_rule
+    from src.strategy.helpers import make_ace_scaffold_vi
+
+    msgs = build_messages(make_ace_scaffold_vi(), "Bối cảnh", "Câu hỏi?")
+    assert "invalid" not in msgs[-1]["content"]
+    assert "invalid" in output_rule("none")  # the plain harness prompt is unchanged

@@ -117,7 +117,9 @@ def step_args(op: str, args: str) -> list[str]:
 
 
 def _norm_label(text: str) -> str:
-    return " ".join(str(text).lower().split())
+    from src.evaluator.helpers import strip_label_quotes
+
+    return " ".join(strip_label_quotes(str(text)).lower().split())
 
 
 def _const_value(token: str) -> Optional[float]:

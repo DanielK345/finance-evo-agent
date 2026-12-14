@@ -172,7 +172,10 @@ class SelectionCfg:
     w_ea: float = 0.6
     w_pa: float = 0.4
     pa_guard: float = 0.02
-    final_checkpoint: str = "composite"   # composite | ea | pa | last: playbook an inner pass hands back
+    # composite | ea | pa | last: the playbook an inner pass hands back. Every checkpoint starts
+    # as the EMPTY playbook with the control's dev score, so a playbook is only handed back if it
+    # beats the control. "ea" = best EA with PA >= control PA - pa_guard (Kaggle scores values).
+    final_checkpoint: str = "ea"
 
 
 @dataclass

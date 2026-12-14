@@ -59,8 +59,12 @@ def build_few_shot_block(examples: list["FewShotExample"]) -> str:
     return "\n".join(parts)
 
 
-def output_rule(cot_format) -> str:
-    """Output-format instruction appended to the question (CoT JSON or one PROGRAM: line)."""
+def output_rule(cot_format, allow_invalid: bool = True) -> str:
+    """
+    Output-format instruction appended to the question (CoT JSON or one PROGRAM: line).
+    allow_invalid=False (EvoACE) drops the "PROGRAM: invalid" escape: in the smoke run the
+    model used it on answerable questions, and a guess can still score while "invalid" never can.
+    """
     if cot_format != "none":
         return (
             "Quy tắc đầu ra cho mô hình lập luận (CoT):\n"
@@ -73,6 +77,14 @@ def output_rule(cot_format) -> str:
             "}\n"
             '3. Trường "Program syntax" phải chứa đúng chương trình DSL, KHÔNG dùng markdown, dấu ngoặc kép, hoặc giải thích bổ sung.\n'
             "Chú ý: KHÔNG đặt khối JSON bên trong bất kỳ thẻ block code markdown nào khác, chỉ trả về khối JSON trần ngay sau </think>."
+        )
+    if not allow_invalid:
+        return (
+            "Chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
+            "KHÔNG thêm giải thích, bình luận, thẻ code markdown, hay bất kỳ văn bản nào khác. "
+            "Luôn viết chương trình hợp lý nhất từ các số trong bối cảnh, kể cả khi không chắc chắn. "
+            "Tên hàng trong table_xxx viết y như trong bảng, KHÔNG đặt trong dấu nháy.\n"
+            "Ví dụ: PROGRAM: subtract(108.50, 100), divide(#0, 100)"
         )
     return (
         "Chỉ trả về một dòng duy nhất bắt đầu bằng PROGRAM: theo đúng cú pháp DSL. "
@@ -158,7 +170,7 @@ def build_messages(
             lines.append(f"- Câu hỏi: {q}\n  Chương trình: {prog}")
         parts.append("\n".join(lines))
     parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
-    parts.append(output_rule(strategy.cot_format))
+    parts.append(output_rule(strategy.cot_format, allow_invalid=False))
     messages.append({"role": "user", "content": "\n\n".join(parts)})
     return messages
 

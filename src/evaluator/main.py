@@ -1,5 +1,5 @@
 from typing import List
-from .helpers import cell_numbers, parse_literal
+from .helpers import cell_numbers, parse_literal, strip_label_quotes
 
 def evaluate_program(program: str, table: List[List[str]]) -> float:
     """
@@ -61,7 +61,7 @@ def evaluate_program(program: str, table: List[List[str]]) -> float:
                 parts = args_str.rsplit(",", 1)
                 arg1 = parts[0].strip() if len(parts) > 0 else ""
                 arg2 = parts[1].strip() if len(parts) > 1 else ""
-            args = [arg1, arg2]
+            args = [strip_label_quotes(arg1), strip_label_quotes(arg2)]
         else:
             args = [arg.strip() for arg in args_str.split(",")]
         

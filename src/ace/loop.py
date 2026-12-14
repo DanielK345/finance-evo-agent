@@ -323,6 +323,7 @@ class InnerPass:
             dev_items = self.dev[: mc.dev_size] if mc.dev_size else self.dev
             preds = self.runner.evaluate(dev_items, None)
             self.state.empty_dev = summarize(preds, dev_items)
+            self._seed_checkpoints()
             logger.info("[inner %d] control (empty playbook) dev EA=%.4f PA=%.4f",
                         self.outer_iter, self.state.empty_dev["ea"], self.state.empty_dev["pa"])
             self._checkpoint()
@@ -631,25 +632,43 @@ class InnerPass:
     def playbook_cfg_tier1_max(self) -> int:
         return self.runner.scaffold.retrieval_config.tier1_max
 
-    def _save_checkpoint(self, name: str, scores: dict) -> None:
+    def _save_checkpoint(self, name: str, scores: dict, playbook: Optional[Playbook] = None) -> None:
         d = self.out / "checkpoints" / name
-        self.playbook.save(d)
+        (playbook if playbook is not None else self.playbook).save(d)
         (d / "scores.json").write_text(json.dumps(scores, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    def _update_checkpoints(self, dev: dict) -> list[str]:
+    def _scores(self, dev: dict, playbook_size: int) -> dict:
         sel, st = self.cfg.selection, self.state
         empty_pa = (st.empty_dev or {}).get("pa", 0.0)
-        scores = {"step": st.step, "ea": dev["ea"], "pa": dev["pa"], "plan_accuracy": dev.get("plan_accuracy"),
-                  "composite": sel.w_ea * dev["ea"] + sel.w_pa * dev["pa"], "playbook_size": len(self.playbook),
-                  "empty_ea": (st.empty_dev or {}).get("ea"), "empty_pa": empty_pa}
+        return {"step": st.step, "ea": dev["ea"], "pa": dev["pa"], "plan_accuracy": dev.get("plan_accuracy"),
+                "composite": sel.w_ea * dev["ea"] + sel.w_pa * dev["pa"], "playbook_size": playbook_size,
+                "empty_ea": (st.empty_dev or {}).get("ea"), "empty_pa": empty_pa,
+                "pa_ok": dev["pa"] >= empty_pa - sel.pa_guard}
+
+    @staticmethod
+    def _rules(scores: dict) -> dict[str, tuple[float, bool]]:
+        """checkpoint -> (value to maximize, allowed). EA and composite need PA >= control PA - guard."""
+        return {"composite": (scores["composite"], scores["pa_ok"]),
+                "ea": (scores["ea"], scores["pa_ok"]),
+                "pa": (scores["pa"], True)}
+
+    def _seed_checkpoints(self) -> None:
+        """
+        As in the reference notebook, every best snapshot starts as the starting
+        (empty) playbook with the control's dev score: a learned playbook is only
+        selected if it beats the control, never just because it was evaluated first.
+        """
+        empty = Playbook.empty(self.cfg.playbook.max_bullets)
+        scores = dict(self._scores(self.state.empty_dev, 0), step=0, empty=True)
+        for name, (value, _) in self._rules(scores).items():
+            self.state.best[name] = {"value": value, **scores}
+            self._save_checkpoint(name, scores, empty)
+
+    def _update_checkpoints(self, dev: dict) -> list[str]:
+        st = self.state
+        scores = self._scores(dev, len(self.playbook))
         updated = []
-        pa_ok = dev["pa"] >= empty_pa - sel.pa_guard
-        rules = {
-            "composite": (scores["composite"], pa_ok),
-            "ea": (dev["ea"], pa_ok),
-            "pa": (dev["pa"], True),
-        }
-        for name, (value, allowed) in rules.items():
+        for name, (value, allowed) in self._rules(scores).items():
             prev = st.best.get(name)
             if allowed and (prev is None or value > prev["value"] + 1e-12):
                 st.best[name] = {"value": value, **scores}
@@ -659,19 +678,43 @@ class InnerPass:
         return updated
 
     def _final_prune(self) -> None:
-        """After training: drop bullets whose lift on a held-out subset is below the threshold."""
-        mc = self.cfg.maintenance
-        items = stratified_subset(self.holdout if mc.lift_split == "holdout" else self.dev, mc.final_prune_size, self.cfg.run.seed + 7)
-        lifts = self._lift(items)
-        pruned = [bid for bid, (dpa, _) in lifts.items() if dpa < mc.final_prune_lift]
-        for bid in pruned:
-            self.playbook.remove(bid)
-        _append_jsonl(self.out / "maintenance.jsonl", [{"step": self.state.step, "event": "final_prune", "pruned": pruned,
-                                                        "lift": {k: round(v[0], 4) for k, v in lifts.items()}}])
-        if pruned and self.cfg.maintenance.dev_eval and self.dev:
-            dev_items = self.dev[: mc.dev_size] if mc.dev_size else self.dev
-            dev = summarize(self.runner.evaluate(dev_items, self.playbook), dev_items)
-            self._update_checkpoints(dev)
+        """
+        After training, prune the SELECTED checkpoint (not the live playbook, which may
+        not be the one handed back): drop bullets whose lift on a held-out subset is
+        below the threshold, and adopt the result only if its dev score improves.
+        """
+        mc, st = self.cfg.maintenance, self.state
+        name = self.cfg.selection.final_checkpoint
+        d = self.out / "checkpoints" / name
+        rec: dict = {"step": st.step, "event": "final_prune", "checkpoint": name, "pruned": [], "adopted": False}
+        best = st.best.get(name)
+        if name == "last" or not best or best.get("empty") or not (d / "playbook_meta.json").exists():
+            rec["skipped"] = "the selected checkpoint is the empty playbook" if best and best.get("empty") else "no checkpoint"
+            _append_jsonl(self.out / "maintenance.jsonl", [rec])
+            return
+        live = self.playbook
+        self.playbook = Playbook.load(d)
+        try:
+            items = stratified_subset(self.holdout if mc.lift_split == "holdout" else self.dev, mc.final_prune_size,
+                                      self.cfg.run.seed + 7)
+            lifts = self._lift(items)
+            rec["lift"] = {k: round(v[0], 4) for k, v in lifts.items()}
+            rec["pruned"] = [bid for bid, (dpa, _) in lifts.items() if dpa < mc.final_prune_lift]
+            if rec["pruned"] and mc.dev_eval and self.dev:
+                for bid in rec["pruned"]:
+                    self.playbook.remove(bid)
+                dev_items = self.dev[: mc.dev_size] if mc.dev_size else self.dev
+                scores = self._scores(summarize(self.runner.evaluate(dev_items, self.playbook), dev_items),
+                                      len(self.playbook))
+                value, allowed = self._rules(scores)[name]
+                rec["dev"] = {"ea": scores["ea"], "pa": scores["pa"], "value": value, "before": best["value"]}
+                if allowed and value > best["value"] + 1e-12:
+                    st.best[name] = {"value": value, **scores, "pruned": rec["pruned"]}
+                    self._save_checkpoint(name, scores)
+                    rec["adopted"] = True
+        finally:
+            self.playbook = live
+        _append_jsonl(self.out / "maintenance.jsonl", [rec])
 
     # -- Result for the outer loop ------------------------------------------------------
     def selected_playbook(self) -> Playbook:
