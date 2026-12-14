@@ -1,6 +1,6 @@
 # Phase 3 Submission Format
 
-Phase 3 is open-ended. Your final predictions may come from self-evolution, custom scripts, API calls, fine-tuning, ensembling, notebooks, or any other reproducible method.
+Phase 3 is open-ended. Your final predictions may come from ACE-lite, custom scripts, API calls, fine-tuning, ensembling, notebooks, or any other reproducible method.
 
 Whatever method you use, Kaggle expects this CSV shape:
 
@@ -22,15 +22,8 @@ Accepted prediction columns or JSON keys:
 
 The formatter uses `data/test.json` for the official row order and writes every required test row exactly once. Any missing, blank, null, NaN, or non-numeric prediction is replaced with `0.0`.
 
-The self-evolution strategy path still works too:
+ACE-lite writes `submission.csv` itself:
 
 ```bash
-python submit.py --strategy-path ./runs/exp_self/iter_best_strategy.json --output-file ./submission.csv
+modal run run_acelite.py::evaluate --run-id lite_v1 --split test
 ```
-
-Before upload, check:
-
-- `submission.csv` has exactly the columns `id,Usage,predicted_value`.
-- The row count matches the Kaggle test set.
-- No prediction cells are blank.
-- Failed predictions are `0.0`, not empty or null.
