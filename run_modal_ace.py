@@ -10,7 +10,9 @@ the same run_id and seed are started again.
 
     # 0. wiring check on CPU with the offline fake model (no GPU)
     modal run run_modal_ace.py::ace_check
-    # 1. small real run on one GPU (Qwen3.5-4B-AWQ, variant B)
+    # 1. control ladder on dev (which generator settings to build on)
+    modal run run_modal_ace.py::ace_ladder
+    # 1b. small real run on one GPU (Qwen3.5-4B-AWQ, variant B)
     modal run run_modal_ace.py::ace_smoke
     # 2. full runs, one container per seed, survive a closed laptop
     modal run --detach run_modal_ace.py::ace_train --run-id evoace_v1 --seeds 42,43,44
@@ -217,6 +219,25 @@ def evaluate_split(run_id: str, seed: int = 42, split: str = "test", checkpoint:
     return {"run_dir": str(run_dir), "files": files}
 
 
+@app.function(image=image, gpu=GPU, cpu=4, memory=32768, timeout=int(MAX_HOURS * 3600), secrets=secrets, volumes=VOLUMES)
+def ladder(run_id: str, config: str = "configs/ladder_dev.yaml", limit: int = 0, probe: int = 16,
+           max_minutes: float = 60.0, git_commit: str = "") -> dict:
+    """Control ladder on dev (src/ace/ladder.py). No retries: rerun the command to resume from the volume."""
+    _enter_repo()
+    from src.ace.ladder import run_ladder
+
+    try:
+        res = run_ladder(f"{REMOTE_ROOT}/{run_id}", config=config, limit=limit, probe=probe, max_minutes=max_minutes,
+                         commit=runs.commit, git_commit=git_commit)
+    finally:
+        runs.commit()
+        try:
+            hf_cache.commit()
+        except Exception as exc:
+            print(f"hf-cache commit skipped: {exc}")
+    return res
+
+
 @app.function(image=image, cpu=2, memory=4096, timeout=600, volumes={"/runs": runs})
 def collect(run_id: str) -> dict:
     """Reports of every seed of a run, plus the multi-seed aggregate and decision gate."""
@@ -330,6 +351,21 @@ def ace_smoke(seed: int = 42, overrides: str = ""):
     _preflight("configs/ace_vi_smoke.yaml", overrides)
     _wipe("smoke", [seed])
     _show(train.remote("smoke", seed, "configs/ace_vi_smoke.yaml", "", overrides, _git_commit()))
+
+
+@app.local_entrypoint()
+def ace_ladder(run_id: str = "ladder_dev", config: str = "configs/ladder_dev.yaml", limit: int = 0,
+               probe: int = 16, max_minutes: float = 60.0):
+    """
+    Control configurations on dev, one change per rung, no training and no reflector.
+    Set EVOACE_MAX_HOURS to cap the container; max_minutes stops new chunks before that.
+    """
+    res = ladder.remote(run_id, config, limit, probe, max_minutes, _git_commit())
+    local = _save_local(run_id, "", {"report.md": res["report"],
+                                     "ladder.json": json.dumps({k: v for k, v in res.items() if k != "report"},
+                                                               ensure_ascii=False, indent=2)})
+    print(res["report"])
+    print(f"Saved {local / 'report.md'}; per-question predictions: modal run run_modal_ace.py::ace_get --run-id {run_id}")
 
 
 @app.local_entrypoint()
