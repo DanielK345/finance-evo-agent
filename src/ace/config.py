@@ -41,6 +41,10 @@ class GenerationCfg:
     # token cap); ViNumQA used 0.1 there. Applies to every generator call of the run.
     temperature: float = 0.0
     repetition_penalty: float = 1.0
+    # k nearest TRAIN questions (BM25, ace/examples.py) shown to the generator for EVERY question,
+    # dev and test included (ViNumQA: +4.63 EA with 3). 0 = off. When on, it replaces train_fewshot.
+    examples: int = 0
+    examples_filter_noisy: bool = True
     train_fewshot: bool = True    # training-only examples for multi-step questions
     train_fewshot_min_steps: int = 3
 

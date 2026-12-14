@@ -47,6 +47,7 @@ from src.strategy.models import CoTFormat, Reflection, RetrievalConfig, Strategy
 from .clusters import ClusterSet
 from .config import EvoACEConfig, load_config
 from .curator import Candidate, Curator
+from .examples import ExampleBank
 from .loop import InnerPass, split_train, stratified_slice
 from .playbook import Playbook
 from .reflector import API_BACKENDS, InnerReflector, build_demotion_prompt, check_api_key, reflector_model_name
@@ -144,13 +145,23 @@ def build_model(cfg: EvoACEConfig, items: list[Item]):
     return model
 
 
+def make_example_bank(cfg: EvoACEConfig, train: list[Item]) -> Optional[ExampleBank]:
+    g = cfg.generation
+    if g.examples <= 0:
+        return None
+    bank = ExampleBank(train, k=g.examples, filter_noisy=g.examples_filter_noisy)
+    logger.info("Example bank: %d train questions (%d noisy gold left out), k=%d", len(bank), bank.n_filtered, g.examples)
+    return bank
+
+
 def make_runner(cfg: EvoACEConfig, model, scaffold: Strategy, retriever: BulletRetriever,
-                cache: Optional[GenCache]) -> Runner:
+                cache: Optional[GenCache], examples: Optional[ExampleBank] = None) -> Runner:
     """The one place a generator Runner is built (training, control, dev/test evaluation)."""
     g = cfg.generation
     return Runner(model, scaffold, retriever, cache=cache, max_new_tokens=g.max_new_tokens,
                   max_new_tokens_cot=cfg.model.max_new_tokens_cot, repetition_penalty=g.repetition_penalty,
-                  reasoning=g.reasoning, max_new_tokens_brief=g.max_new_tokens_brief, temperature=g.temperature)
+                  reasoning=g.reasoning, max_new_tokens_brief=g.max_new_tokens_brief, temperature=g.temperature,
+                  examples=examples)
 
 
 def apply_retrieval_cfg(scaffold: Strategy, cfg: EvoACEConfig) -> Strategy:
@@ -288,6 +299,7 @@ class EvoACE:
         self.embedder = make_embedder(cfg.retrieval.embedder, cfg.retrieval.embedder_device)
         self.retriever = BulletRetriever(self.embedder)
         self.cache = GenCache(self.out / "gen_cache.jsonl") if cfg.cache.enabled else None
+        self.examples = make_example_bank(cfg, self.train_all)
         self.history = StrategyHistory(self.out / "history.jsonl")
         if self.history.path.exists():
             self.history.load()
@@ -340,7 +352,7 @@ class EvoACE:
         self.manifest = manifest
 
     def _runner(self, scaffold: Strategy) -> Runner:
-        return make_runner(self.cfg, self.model, scaffold, self.retriever, self.cache)
+        return make_runner(self.cfg, self.model, scaffold, self.retriever, self.cache, self.examples)
 
     def _reflector(self, log_path: Path) -> InnerReflector:
         return InnerReflector(self.cfg.reflector, model=self.model, log_path=log_path)
@@ -827,7 +839,8 @@ def evaluate_checkpoint(run_dir: str, checkpoint: str = "best", split: str = "de
         model = build_model(cfg, train + dev)
     runner = make_runner(cfg, model, scaffold,
                          BulletRetriever(make_embedder(cfg.retrieval.embedder, cfg.retrieval.embedder_device)),
-                         GenCache(run / "gen_cache.jsonl") if cfg.cache.enabled else None)
+                         GenCache(run / "gen_cache.jsonl") if cfg.cache.enabled else None,
+                         make_example_bank(cfg, train))
     tag = checkpoint.replace("/", "_")
     if split == "dev":
         items = dev[:limit] if limit else dev

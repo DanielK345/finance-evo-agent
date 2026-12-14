@@ -172,11 +172,30 @@ def _promoted_block(strategy: "Strategy") -> str:
     return PROMOTED_HEADER + "\n" + "\n".join(f"- {r}" for r in promoted) if promoted else ""
 
 
-def _vinumqa_system_message(strategy: "Strategy") -> str:
-    """The scaffold's template is the whole system prompt; promoted rules go just before its examples."""
+def replace_examples(template: str, examples_block: str) -> "str | None":
+    """
+    ViNumQA's thay_vi_du: the text between EXAMPLES_START and QUESTION_START becomes
+    `examples_block`; everything else stays character for character. None if the
+    template has no such block (a proposed scaffold, say).
+    """
+    from src.executor.prompt_vinumqa import EXAMPLES_START, QUESTION_START
+
+    i, j = template.find(EXAMPLES_START), template.find(QUESTION_START)
+    if i == -1 or j == -1 or j <= i:
+        return None
+    return template[:i] + EXAMPLES_START + "\n" + examples_block.strip() + "\n" + template[j:]
+
+
+def _vinumqa_system_message(strategy: "Strategy", examples_block: str = "") -> str:
+    """
+    The scaffold's template is the whole system prompt; retrieved examples replace
+    its two fixed ones; promoted rules go just before the examples.
+    """
     from src.executor.prompt_vinumqa import EXAMPLES_START
 
     text = strategy.prompt_template.strip() + "\n"
+    if examples_block.strip():
+        text = replace_examples(text, examples_block) or text
     promoted = _promoted_block(strategy)
     if promoted:
         i = text.find(EXAMPLES_START)
@@ -184,10 +203,13 @@ def _vinumqa_system_message(strategy: "Strategy") -> str:
     return text
 
 
-def build_system_message(strategy: "Strategy") -> str:
-    """System message for the EvoACE layout: role, DSL rules, scaffold instruction, promoted rules, few-shot."""
+def build_system_message(strategy: "Strategy", examples_block: str = "") -> str:
+    """
+    System message for the EvoACE layout: role, DSL rules, scaffold instruction, promoted rules, few-shot.
+    `examples_block` is used only by the vinumqa layout (it replaces the template's fixed examples).
+    """
     if scaffold_layout(strategy) == "vinumqa":
-        return _vinumqa_system_message(strategy)
+        return _vinumqa_system_message(strategy, examples_block)
     parts = [_SYSTEM_MESSAGE, _DSL_BLOCK.strip()]
     instruction = strategy.prompt_template.strip()
     if instruction:
@@ -208,6 +230,7 @@ def build_messages(
     bullets: "list[str] | None" = None,
     train_examples: "list[tuple[str, str]] | None" = None,
     reasoning: str = "none",
+    examples_block: str = "",
 ) -> list[dict]:
     """
     Chat messages for one question in the EvoACE layout.
@@ -217,14 +240,21 @@ def build_messages(
         multi-step questions. Never pass these for dev or test.
     reasoning: none | brief | think (see reasoning_rule). A scaffold whose
         cot_format is not "none" keeps its own CoT JSON output rule.
+    examples_block: retrieved TRAIN examples (ace/examples.py), legitimate for
+        dev and test. The vinumqa layout puts them in place of its two fixed
+        examples; otherwise they open the user message.
     """
-    messages = [{"role": "system", "content": build_system_message(strategy)}]
+    in_system = bool(examples_block.strip()) and scaffold_layout(strategy) == "vinumqa" \
+        and replace_examples(strategy.prompt_template, examples_block) is not None
+    messages = [{"role": "system", "content": build_system_message(strategy, examples_block if in_system else "")}]
     if bullets:
         messages.append({"role": "user", "content": RECALL_QUESTION})
         messages.append(
             {"role": "assistant", "content": RECALL_ANSWER.format(bullets="\n".join(bullets))}
         )
     parts = []
+    if examples_block.strip() and not in_system:
+        parts.append(TRAIN_EXAMPLES_HEADER + "\n" + examples_block.strip())
     if train_examples:
         lines = [TRAIN_EXAMPLES_HEADER]
         for q, prog in train_examples:
@@ -261,5 +291,6 @@ __all__ = [
     "build_system_message",
     "output_rule",
     "reasoning_rule",
+    "replace_examples",
     "scaffold_layout",
 ]

@@ -116,6 +116,7 @@ class Request:
     bullets: list[str] = field(default_factory=list)       # rendered bullet lines
     bullet_ids: list[str] = field(default_factory=list)
     train_examples: list[tuple[str, str]] = field(default_factory=list)
+    examples_block: str = ""       # retrieved train examples (ace/examples.py)
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +194,9 @@ class Runner:
         reasoning: str = "none",
         max_new_tokens_brief: int = 1024,
         temperature: Optional[float] = None,
+        examples=None,
     ):
+        """examples: an ace.examples.ExampleBank; when set, every question gets its k nearest train examples."""
         if reasoning not in REASONING_MODES:
             raise ValueError(f"reasoning must be one of {REASONING_MODES}, not {reasoning!r}")
         self.model = model
@@ -207,6 +210,7 @@ class Runner:
         self.ea_tolerance = ea_tolerance
         self.reasoning = reasoning
         self.temperature = temperature
+        self.examples = examples
         self.generated_tokens_in = 0
         self.generated_tokens_out = 0
         self.generation_calls = 0
@@ -267,6 +271,10 @@ class Runner:
             )
             bullets += [b.render() for b in got]
             ids += [b.id for b in got]
+        if self.examples is not None:
+            # Retrieved examples replace the training-only multi-step few-shot, so every
+            # arm (training, verify, A/B, lift, dev, control) sees the same examples.
+            return Request(item=item, bullets=bullets, bullet_ids=ids, examples_block=self.examples.block(item))
         return Request(item=item, bullets=bullets, bullet_ids=ids, train_examples=train_examples or [])
 
     def render(self, req: Request) -> str:
@@ -277,6 +285,7 @@ class Runner:
             bullets=req.bullets or None,
             train_examples=req.train_examples or None,
             reasoning=self.reasoning,
+            examples_block=req.examples_block,
         )
         return self.model.format_prompt(messages=messages, enable_thinking=self.cot)
 
