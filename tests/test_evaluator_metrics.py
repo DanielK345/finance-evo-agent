@@ -47,6 +47,17 @@ def test_canonical_and_pa():
     assert pa_match("table_max( Lãi  ròng , none)", "table_max(lãi ròng, none)")
 
 
+def test_pa_matches_vinumqa_strict_rules():
+    # add / multiply are commutative; subtract / divide are not
+    assert pa_match("add(2, 1)", "add(1, 2)")
+    assert pa_match("multiply(#0, 1.15)", "multiply(1.15, #0)")
+    assert not pa_match("subtract(2, 1)", "subtract(1, 2)")
+    # a percent literal is its decimal, as the executor reads it
+    assert pa_match("add(1, 15%), divide(5310, #0)", "add(1, 0.15), divide(5310, #0)")
+    assert execute_program("add(1, 15%), divide(5310, #0)") == pytest.approx(5310 / 1.15)
+    assert not pa_match("add(1, 15), divide(5310, #0)", "add(1, 15%), divide(5310, #0)")
+
+
 def test_execute_handles_constants_and_failures():
     assert execute_program("divide(50, const_100)") == pytest.approx(0.5)
     assert execute_program("divide(1, 0)") is None

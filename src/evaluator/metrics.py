@@ -130,7 +130,7 @@ def _const_value(token: str) -> Optional[float]:
 
 
 def parse_number(token: str) -> Optional[float]:
-    """'5,735' -> 5735.0, '12%' -> 12.0 (like evaluate_program), 'const_100' -> 100.0."""
+    """'5,735' -> 5735.0, '12%' -> 12.0 (the bare number; canonical_program divides by 100), 'const_100' -> 100.0."""
     const = _const_value(token)
     if const is not None:
         return const
@@ -192,8 +192,29 @@ def ea_match(predicted: Optional[float], gold: Optional[float], tol: float = DEF
         return False
 
 
+COMMUTATIVE_OPS = ("add", "multiply")
+
+
+def _canonical_operand(token: str) -> str:
+    """'#0' stays a reference; '15%' is 0.15 (as the executor reads it); '100.00' is 100.0."""
+    if token.startswith("#"):
+        return token.replace(" ", "")
+    num = parse_number(token)
+    if num is None:
+        return _norm_label(token)
+    if token.strip().endswith("%"):
+        num = num / 100.0
+    return repr(num)
+
+
 def canonical_program(program: Optional[str]) -> Optional[str]:
-    """Canonical text for PA: number formatting, constants, case and spacing."""
+    """
+    Canonical text for PA: number formatting, constants, case and spacing.
+
+    Same rules as ViNumQA's strict PA (vinumqa/dsl.py::normalize_program_strict),
+    so PA here is comparable with that repo: add and multiply are commutative
+    (operands sorted) and a percent literal equals its decimal (15% == 0.15).
+    """
     steps = split_steps(program)
     if not steps:
         return None
@@ -207,13 +228,9 @@ def canonical_program(program: Optional[str]) -> Optional[str]:
         parts = step_args(op, args)
         if len(parts) != 2:
             return None
-        canon = []
-        for a in parts:
-            if a.startswith("#"):
-                canon.append(a.replace(" ", ""))
-                continue
-            num = parse_number(a)
-            canon.append(repr(num) if num is not None else _norm_label(a))
+        canon = [_canonical_operand(a) for a in parts]
+        if op in COMMUTATIVE_OPS:
+            canon.sort()
         out.append(f"{op}({canon[0]}, {canon[1]})")
     return ", ".join(out)
 
