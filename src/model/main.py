@@ -109,12 +109,22 @@ class QwenInference:
     # Core inference
     # ------------------------------------------------------------------
 
-    def generate_batch(self, prompts: list[str], cot_format: bool = False) -> list[GenerationResult]:
+    def generate_batch(
+        self,
+        prompts: list[str],
+        cot_format: bool = False,
+        max_new_tokens: Optional[int] = None,
+        repetition_penalty: Optional[float] = None,
+    ) -> list[GenerationResult]:
         """
         Run generation for a list of already-formatted prompt strings.
 
         SGLang handles batching and scheduling internally — pass all prompts
         at once for maximum throughput.
+
+        max_new_tokens / repetition_penalty override the instance settings for
+        this call only (the EvoACE inner loop uses direct output with a small
+        cap while the outer scaffold may use CoT).
         """
         if self._llm is None:
             raise RuntimeError("Call load() before generate_batch().")
@@ -145,7 +155,9 @@ class QwenInference:
 
         # Enforce conservative token cap for direct strategies (non-CoT).
         # Keep larger budgets when CoT is enabled.
-        if cot_format:
+        if max_new_tokens is not None:
+            call_max_new_tokens = max_new_tokens
+        elif cot_format:
             call_max_new_tokens = self.max_new_tokens
         else:
             call_max_new_tokens = min(self.max_new_tokens, 256)
@@ -159,9 +171,11 @@ class QwenInference:
             "presence_penalty": p_p,
             "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>"],
         }
+        if repetition_penalty is not None and repetition_penalty != 1.0:
+            sampling_params["repetition_penalty"] = repetition_penalty
 
         # Truncate prompts that exceed the context budget.
-        max_input = self.max_model_len - self.max_new_tokens
+        max_input = self.max_model_len - max(self.max_new_tokens, call_max_new_tokens)
         if max_input <= 0:
             raise ValueError(
                 f"max_model_len ({self.max_model_len}) must be strictly greater than "
@@ -242,9 +256,10 @@ class QwenInference:
 
     def format_prompt(
         self,
-        system_message: str,
-        user_message: str,
+        system_message: Optional[str] = None,
+        user_message: Optional[str] = None,
         enable_thinking: bool = False,
+        messages: Optional[list[dict]] = None,
     ) -> str:
         """
         Build a ChatML-formatted string for Qwen-Instruct using the
@@ -255,13 +270,19 @@ class QwenInference:
         direct answers — critical for eval throughput and token budget.
         Set enable_thinking=True only for meta-agent tasks (reflection/proposing)
         where reasoning quality matters more than brevity.
+
+        Pass ``messages`` (a full chat, e.g. system + recall turn + question)
+        instead of system_message / user_message for multi-turn prompts.
         """
         if self._tokenizer is None:
             raise RuntimeError("Call load() before format_prompt().")
-        messages = [
-            {"role": "system", "content": system_message},
-            {"role": "user", "content": user_message},
-        ]
+        if messages is None:
+            if system_message is None or user_message is None:
+                raise ValueError("format_prompt needs messages, or system_message and user_message.")
+            messages = [
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": user_message},
+            ]
         try:
             return self._tokenizer.apply_chat_template(
                 messages,
@@ -322,6 +343,9 @@ class QwenInference:
             "presence_penalty": p_p,
             "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>"],
         }
+        # Forward repetition_penalty (it used to be accepted and dropped).
+        if repetition_penalty is not None and repetition_penalty != 1.0:
+            sampling_params["repetition_penalty"] = repetition_penalty
 
         if guided_json is not None:
             if isinstance(guided_json, dict):
@@ -338,6 +362,55 @@ class QwenInference:
 
         output = self._llm.generate(prompt, sampling_params)
         return output["text"].strip()
+
+    def generate_texts(
+        self,
+        prompts: list[str],
+        max_new_tokens: int = 512,
+        temperature: float = 0.0,
+        repetition_penalty: float = 1.0,
+        guided_json: Optional[dict | str] = None,
+    ) -> list[tuple[str, int, int]]:
+        """
+        Batched text generation (one SGLang call) for meta tasks such as the
+        EvoACE inner reflector. Returns (text, prompt_tokens, completion_tokens)
+        per prompt, in order.
+        """
+        if self._llm is None:
+            raise RuntimeError("Call load() before generate_texts().")
+        if not prompts:
+            return []
+        sampling_params = {
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
+            "top_p": 1.0 if temperature == 0.0 else 0.95,
+            "top_k": -1 if temperature == 0.0 else 20,
+            "min_p": 0.0,
+            "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>"],
+        }
+        if repetition_penalty is not None and repetition_penalty != 1.0:
+            sampling_params["repetition_penalty"] = repetition_penalty
+        if guided_json is not None:
+            import json
+            sampling_params["json_schema"] = (
+                json.dumps(guided_json) if isinstance(guided_json, dict) else guided_json
+            )
+        max_input = self.max_model_len - max_new_tokens
+        truncated = []
+        for p in prompts:
+            ids = self._tokenizer.encode(p, add_special_tokens=False)
+            if len(ids) > max_input:
+                p = self._tokenizer.decode(ids[:max_input], skip_special_tokens=True)
+            truncated.append(p)
+        outputs = self._llm.generate(truncated, sampling_params)
+        return [
+            (
+                out["text"].strip(),
+                out["meta_info"].get("prompt_tokens", 0),
+                out["meta_info"].get("completion_tokens", 0),
+            )
+            for out in outputs
+        ]
 
     def count_tokens(self, text: str) -> int:
         if self._tokenizer is None:
