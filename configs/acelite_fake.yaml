@@ -1,0 +1,4 @@
+# Offline wiring check: no GPU, no API key. Numbers mean nothing.
+model: {backend: fake}
+reflector: {backend: fake}
+train: {questions: 48, batch_size: 16, gate_every: 32, gate_size: 60}

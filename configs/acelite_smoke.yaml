@@ -1,0 +1,5 @@
+# Small real run: does the loop work end to end, and do rules get accepted?
+model: {name: QuantTrio/Qwen3.5-4B-AWQ, gpu_memory_utilization: 0.7}
+generator: {reasoning: brief, examples: 3, repair: true}
+reflector: {backend: deepseek}
+train: {questions: 48, batch_size: 16, gate_every: 32, gate_size: 100, max_minutes: 30}

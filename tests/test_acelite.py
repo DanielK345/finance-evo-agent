@@ -1,0 +1,129 @@
+"""ACE-lite: DSL, retrieval, playbook, generator and the full loop with the offline fake model."""
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from acelite.__main__ import main
+from acelite.config import load_config, parse_overrides
+from acelite.data import Item, load_split
+from acelite.dsl import canonical, execute, extract_program, pa_match, why_rejected
+from acelite.evaluate import evaluate_run, mcnemar
+from acelite.generator import Cache, Generator
+from acelite.model import FakeModel
+from acelite.playbook import Playbook
+from acelite.prompts import build_messages
+from acelite.retrieval import ExampleBank
+from acelite.train import check_rule, train_run
+from acelite.vinumqa_prompt import EXAMPLES_START, QUESTION_START, VINUMQA_SYSTEM_PROMPT
+
+ROOT = Path(__file__).resolve().parent.parent
+TABLE = [["", "2019", "2020"], ["Doanh thu", "10", "30"]]
+
+
+def test_gold_programs_execute_on_dev():
+    for it in load_split("dev"):
+        assert execute(it.program, it.table) == pytest.approx(it.gold_val, abs=1e-4), it.qid
+
+
+def test_dsl():
+    assert execute("add(1, 15%), divide(5310, #0)") == pytest.approx(5310 / 1.15)
+    assert execute('table_sum("doanh thu", none)', TABLE) == 40
+    assert execute("divide(1, 0)") is None and execute("add(1, 2), add(#1, 1)") is None
+    assert pa_match("add(2, 1)", "add(1, 2)") and pa_match("add(1, 15%)", "add(1, 0.15)")
+    assert not pa_match("subtract(2, 1)", "subtract(1, 2)") and canonical("foo(1, 2)") is None
+    assert why_rejected("divide(add(1, 2), 3)") == "nested" and why_rejected(None) == "no_program"
+
+
+def test_extract_program():
+    block = "Phân tích...\n```plaintext\nprogram: subtract(30, 10), divide(#0, 10)\nanswer: 2\n```"
+    assert extract_program(block) == "subtract(30, 10), divide(#0, 10)"
+    assert extract_program("nháp add(1, 2)\n</think>\n" + block) == "subtract(30, 10), divide(#0, 10)"
+    assert extract_program("nháp add(1, 2)\n</think>\nkhông biết") is None
+    assert extract_program("PROGRAM: divide(5, 10).") == "divide(5, 10)"
+
+
+def test_prompt_is_verbatim_and_examples_replace_the_fixed_ones():
+    assert hashlib.sha256(VINUMQA_SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:16] == "e6b47abd3c31c9a1"
+    m = build_messages("ctx", "Q?", "brief", examples="Ví dụ 1: X", bullets=["[r001] Khi a, b."])
+    system = m[0]["content"]
+    assert system[system.index(EXAMPLES_START):system.index(QUESTION_START)].strip().endswith("Ví dụ 1: X")
+    assert [x["role"] for x in m] == ["system", "user", "assistant", "user"] and m[-1]["content"].startswith("Câu hỏi: Q?")
+
+
+def test_playbook_dedup_evict_retrieve(tmp_path):
+    pb = Playbook(max_bullets=2)
+    pb.add("Khi hỏi tỷ lệ tăng trưởng, chia cho giá trị cũ")
+    pb.add("Khi hỏi tổng cả hàng, dùng table_sum")
+    assert pb.duplicate_of("Khi hỏi tỷ lệ tăng trưởng, chia cho giá trị cũ.", 0.7)
+    pb.record(["r002"], True)
+    pb.add("Khi hỏi trung bình, chia cho số kỳ")             # evicts the least useful: r001
+    assert [b.id for b in pb.bullets] == ["r002", "r003"]
+    assert pb.retrieve("trung bình bao nhiêu", 1)[0].id == "r003"
+    pb.save(tmp_path / "p.json")
+    assert Playbook.load(tmp_path / "p.json").to_dict() == pb.to_dict()
+
+
+def test_rule_checks():
+    item = Item(qid="q", question="Doanh thu 2020?", context="3564 tỷ", program="add(3564, 1)")
+    pb = Playbook()
+    assert check_rule(None, item, pb, 0.7) == "no_rule"
+    assert check_rule("Khi hỏi, lấy 3564 cộng thêm vào tổng số.", item, pb, 0.7) == "copies_numbers"
+    assert check_rule("Khi hỏi doanh thu, lấy đúng hàng và kỳ được hỏi.", item, pb, 0.7) is None
+
+
+def test_generator_repairs_once(tmp_path):
+    item = Item(qid="q", question="Tổng doanh thu?", table=TABLE, program="table_sum(Doanh thu, none)", gold_val=40)
+
+    class Breaks(FakeModel):
+        def generate(self, prompts, max_tokens, temperature):
+            self.calls += 1
+            prog = "table_sum(Bịa, none)" if self.calls == 1 else "table_sum(Doanh thu, none)"
+            return [(f"```plaintext\nprogram: {prog}\n```", 1, 1) for _ in prompts]
+
+    cfg = load_config().generator
+    model = Breaks({})
+    gen = Generator(model, cfg, cache=Cache(tmp_path / "c.jsonl"))
+    p = gen.run([item])[0]
+    assert p.repaired and p.ea and p.pa and model.calls == 2
+    again = Generator(model, cfg, cache=Cache(tmp_path / "c.jsonl")).run([item])[0]
+    assert again.ea and model.calls == 2                        # both generations cached
+
+
+def test_example_bank_never_returns_itself():
+    train = load_split("train")
+    bank = ExampleBank(train, 3)
+    assert all(train[0].qid != ex.qid for ex in bank.nearest(train[0]))
+    assert bank.block(load_split("dev")[0]).startswith("Ví dụ 1:")
+
+
+def test_mcnemar():
+    assert mcnemar([True, True, False], [False, False, False]) == {"fixed": 2, "broken": 0, "p_value": 0.5}
+
+
+def test_full_loop_resume_and_eval(tmp_path):
+    cfg = load_config(ROOT / "configs" / "acelite_fake.yaml", parse_overrides(["train.questions=32"]))
+    s = train_run(cfg, str(tmp_path / "run"))
+    assert s["questions"] == 32 and s["counts"]["rules_proposed"] > 0 and s["counts"].get("rules_accepted", 0) > 0
+    assert s["dev_best"]["ea"] >= s["dev_empty"]["ea"]           # never worse than the empty playbook
+    assert (tmp_path / "run" / "report.md").exists() and (tmp_path / "run" / "best_playbook.json").exists()
+    again = train_run(cfg, str(tmp_path / "run"))                 # resumes: no new questions
+    assert again["counts"]["questions"] == 32
+    res = evaluate_run(str(tmp_path / "run"), "test", limit=10)
+    assert res["n"] == 10
+    rows = (tmp_path / "run" / "submission.csv").read_text(encoding="utf-8").splitlines()
+    assert rows[0] == "id,Usage,predicted_value" and len(rows) == 11
+
+
+def test_cli(tmp_path, capsys):
+    main(["train", "--config", str(ROOT / "configs" / "acelite_fake.yaml"), "--out", str(tmp_path / "c"),
+          "--set", "train.questions=16", "--set", "train.gate_size=20"])
+    assert "ACE-lite report" in capsys.readouterr().out
+
+
+def test_modal_app_is_importable_with_stubbed_volume():
+    import run_acelite
+
+    assert run_acelite.REMOTE_ROOT == "/runs/acelite"

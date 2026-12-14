@@ -1,0 +1,7 @@
+# ACE-lite, full run. The generator is ViNumQA's prompt with 3 kNN train
+# examples and one repair attempt; only the playbook is learned.
+# generator.reasoning is chosen from the control ladder (feat/evoace, configs/ladder_dev.yaml).
+model: {name: QuantTrio/Qwen3.5-4B-AWQ, gpu_memory_utilization: 0.7}
+generator: {reasoning: brief, examples: 3, repair: true}
+reflector: {backend: deepseek}
+train: {questions: 600, batch_size: 16, gate_every: 100, gate_size: 200, max_minutes: 150}
