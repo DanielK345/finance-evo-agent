@@ -169,6 +169,10 @@ def _save_eval_result(
             "predicted_answer": r.predicted_answer,
             "predicted_val": r.predicted_val,
             "is_correct": r.is_correct,
+            "ea": r.ea,
+            "pa": r.pa,
+            "outcome": r.outcome,
+            "plan_family": r.plan_family,
             "question_type": r.question_type,
             "raw_output": r.raw_output,
         }

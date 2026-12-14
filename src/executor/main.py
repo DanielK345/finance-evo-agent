@@ -11,6 +11,7 @@ from datasets import Dataset
 from tqdm import tqdm
 
 from src.model.main import QwenInference
+from src.evaluator.metrics import extract_program, outcome, pa_match, plan_family
 from src.model.helpers import extract_answer
 from src.proposer.helpers import is_valid_dsl_program
 from src.strategy.models import CoTFormat, Strategy
@@ -113,13 +114,21 @@ def evaluate(
                     output_tokens=c.get("output_tokens", 0),
                     gold_val=c.get("gold_val"),
                     predicted_val=c.get("predicted_val"),
+                    ea=c.get("ea"),
+                    pa=c.get("pa"),
+                    outcome=c.get("outcome"),
+                    plan_family=plan_family(gold),
                 )
             )
             continue
 
         # Not cached: consume a generation and evaluate it
         generation = next(gen_iter)
-        predicted = generation.predicted_answer or extract_answer(generation.raw_output)
+        predicted = (
+            generation.predicted_answer
+            or extract_answer(generation.raw_output)
+            or extract_program(generation.raw_output)
+        )
 
         # Only invalid programs need the (LLM-backed) repair pass; valid ones
         # would be returned unchanged anyway.
@@ -155,6 +164,8 @@ def evaluate(
         if predicted_val is not None and gold_val is not None:
             is_correct = abs(predicted_val - gold_val) <= 1e-4
 
+        ea = is_correct
+        pa = bool(predicted) and pa_match(predicted, gold)
         if not is_correct and predicted:
             is_correct = normalize_program(predicted) == normalize_program(gold)
 
@@ -175,6 +186,10 @@ def evaluate(
             output_tokens=generation.output_tokens,
             gold_val=gold_val,
             predicted_val=predicted_val,
+            ea=ea,
+            pa=pa,
+            outcome=outcome(ea, pa),
+            plan_family=plan_family(gold),
         )
 
         per_question.append(qr)
@@ -192,6 +207,9 @@ def evaluate(
                 "output_tokens": qr.output_tokens,
                 "gold_val": qr.gold_val,
                 "predicted_val": qr.predicted_val,
+                "ea": qr.ea,
+                "pa": qr.pa,
+                "outcome": qr.outcome,
             })
 
         if (i + 1) % 20 == 0 and (i + 1) < len(eval_items):

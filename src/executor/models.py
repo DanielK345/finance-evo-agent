@@ -23,6 +23,13 @@ class QuestionResult:
     output_tokens: int = 0
     gold_val: Optional[float] = None
     predicted_val: Optional[float] = None
+    # Unified-evaluator fields (src/evaluator/metrics.py). EA is the value match
+    # alone; is_correct keeps the historical "EA or same program text" rule.
+    ea: Optional[bool] = None
+    pa: Optional[bool] = None
+    outcome: Optional[str] = None
+    plan_family: Optional[str] = None
+    bullet_ids: list[str] = field(default_factory=list)
 
 
 @dataclass

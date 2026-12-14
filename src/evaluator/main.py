@@ -1,5 +1,5 @@
 from typing import List
-from .helpers import extract_numbers
+from .helpers import cell_numbers, parse_literal
 
 def evaluate_program(program: str, table: List[List[str]]) -> float:
     """
@@ -78,10 +78,9 @@ def evaluate_program(program: str, table: List[List[str]]) -> float:
             elif arg.lower() == "none":
                 resolved_args.append(None)
             else:
-                # Try float
-                clean_arg = arg.replace("%", "").replace(",", "")
+                # Try float ("20%" is 0.2, the FinQA convention used by exe_ans)
                 try:
-                    resolved_args.append(float(clean_arg))
+                    resolved_args.append(parse_literal(arg))
                 except ValueError:
                     resolved_args.append(arg)
                     
@@ -114,7 +113,7 @@ def evaluate_program(program: str, table: List[List[str]]) -> float:
                             break
                     if row_idx != -1:
                         for cell in table[row_idx][1:]:
-                            numbers.extend(extract_numbers(cell))
+                            numbers.extend(cell_numbers(cell))
                 elif col_name and col_name.lower() != "none" and table:
                     if table and table[0]:
                         col_idx = -1
@@ -125,7 +124,7 @@ def evaluate_program(program: str, table: List[List[str]]) -> float:
                         if col_idx != -1:
                             for i in range(1, len(table)):
                                 if col_idx < len(table[i]):
-                                    numbers.extend(extract_numbers(table[i][col_idx]))
+                                    numbers.extend(cell_numbers(table[i][col_idx]))
                                     
                 if not numbers:
                     raise ValueError(f"No numbers found for table operation {op}")
