@@ -167,6 +167,53 @@ def test_sft_eval_wiring(tmp_path):
         == "Text: a b\nTable:\n | 2020\n--- | ---\nx | 1000"
 
 
+def test_finqa_greater_is_yes_no():
+    from src.acelite.dsl import gold_value
+
+    assert execute("greater(5, 3)") == 1.0 and execute("greater(3, 5)") == 0.0
+    assert gold_value("yes") == 1.0 and gold_value("No") == 0.0
+
+
+def test_self_consistency_vote(tmp_path):
+    item = Item(qid="q", question="Tổng doanh thu?", table=TABLE, program="table_sum(Doanh thu, none)", gold_val=40)
+
+    class Noisy(FakeModel):
+        def generate(self, prompts, max_tokens, temperature):
+            self.calls += 1
+            if temperature == 0:                                    # greedy: wrong
+                return [("```plaintext\nprogram: add(1, 2)\n```", 1, 1) for _ in prompts]
+            progs = ["table_sum(Doanh thu, none)", "add(10, 30)", "add(5, 5)", "subtract(50, 10)"]
+            return [(f"```plaintext\nprogram: {progs[i % 4]}\n```", 1, 1) for i, _ in enumerate(prompts)]
+
+    cfg = load_config(overrides={"generator": {"samples": 5, "examples": 0}}).generator
+    p = Generator(Noisy({}), cfg, cache=Cache(tmp_path / "c.jsonl")).run([item])[0]
+    assert p.ea and p.greedy_ea is False and p.votes == [3, 1, 1]       # 40 wins 3 votes to 1
+    assert p.program == "table_sum(Doanh thu, none)" and p.pa          # the most common program of the group
+
+    class Tie(Noisy):
+        def generate(self, prompts, max_tokens, temperature):
+            if temperature == 0:
+                return [("```plaintext\nprogram: add(1, 2)\n```", 1, 1) for _ in prompts]
+            return [(f"```plaintext\nprogram: add({i}, 0)\n```", 1, 1) for i, _ in enumerate(prompts)]
+
+    q = Generator(Tie({}), cfg, cache=Cache(tmp_path / "d.jsonl")).run([item])[0]
+    assert q.program == "add(1, 2)" and q.value == 3                    # all tied: the greedy answer stays
+
+
+def test_compare_on_another_data_dir(tmp_path):
+    data = tmp_path / "fq"
+    data.mkdir()
+    for split in ("train", "dev", "test"):
+        (data / f"{split}.json").write_text((ROOT / "data" / "dev.json").read_text(encoding="utf-8"), encoding="utf-8")
+    spec = tmp_path / "spec.yaml"
+    spec.write_text("config: " + (ROOT / "configs" / "acelite_fake.yaml").as_posix() + "\n"
+                    f"variants:\n  - {{name: t, split: test, set: {{data_dir: {data.as_posix()}, "
+                    "generator: {samples: 3}}}\n", encoding="utf-8")
+    compare_run(str(spec), str(tmp_path / "out"), limit=10)
+    row = json.loads((tmp_path / "out" / "compare.json").read_text(encoding="utf-8"))[0]
+    assert row["split"] == "test" and row["n"] == 10 and "greedy_ea" in row
+
+
 def test_full_loop_resume_and_eval(tmp_path):
     cfg = load_config(ROOT / "configs" / "acelite_fake.yaml", parse_overrides(["train.questions=32"]))
     s = train_run(cfg, str(tmp_path / "run"))

@@ -50,6 +50,8 @@ image = (
     .add_local_dir("configs", remote_path="/app/configs")
     .add_local_dir("data", remote_path="/app/data")
 )
+if Path("finqa").is_dir():                       # English FinQA (train/dev/test with gold), for benchmarks
+    image = image.add_local_dir("finqa", remote_path="/app/finqa")
 runs = modal.Volume.from_name("evoagent-runs", create_if_missing=True)
 hf_cache = modal.Volume.from_name("evoace-hf-cache", create_if_missing=True)
 # The list of secrets must be the same on both sides: the key secret is always attached.

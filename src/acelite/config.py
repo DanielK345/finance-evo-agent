@@ -28,6 +28,8 @@ class GeneratorCfg:
     max_tokens_think: int = 4096
     examples: int = 3                  # k nearest TRAIN questions shown to every question (0 = off)
     repair: bool = True                # rewrite once every program the executor rejects
+    samples: int = 1                   # self-consistency: greedy answer + (samples - 1) sampled ones, majority vote
+    sample_temperature: float = 0.7
 
 
 @dataclass
@@ -62,6 +64,7 @@ class TrainCfg:
 @dataclass
 class Config:
     seed: int = 42
+    data_dir: str = ""                 # folder with train/dev/test.json; "" = data/ (ViNumQA). finqa = English FinQA
     model: ModelCfg = field(default_factory=ModelCfg)
     generator: GeneratorCfg = field(default_factory=GeneratorCfg)
     reflector: ReflectorCfg = field(default_factory=ReflectorCfg)

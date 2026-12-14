@@ -37,7 +37,15 @@ def predict(gen: Generator, items: list[Item], playbook: Optional[Playbook], k: 
     return preds
 
 
+def data_dir_of(cfg, default: Path = DATA_DIR) -> Path:
+    if not cfg.data_dir:
+        return Path(default)
+    path = Path(cfg.data_dir)
+    return path if path.is_absolute() else Path(default).parent / path
+
+
 def make_generator(cfg, run: Path, model=None, data_dir: Path = DATA_DIR):
+    data_dir = data_dir_of(cfg, data_dir)
     train = load_split("train", data_dir, cfg.generator.prompt)
     dev = load_split("dev", data_dir, cfg.generator.prompt)
     if model is None:

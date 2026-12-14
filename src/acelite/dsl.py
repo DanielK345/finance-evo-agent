@@ -138,8 +138,8 @@ def execute(program: Optional[str], table: Optional[list] = None) -> Optional[fl
                 results.append(a / b)
             elif op == "exp":
                 results.append(a ** b)
-            elif op == "greater":
-                results.append(max(a, b))
+            elif op == "greater":                    # FinQA: "yes" / "no", scored as 1.0 / 0.0
+                results.append(1.0 if a > b else 0.0)
             else:
                 return None
         if not results:
@@ -153,6 +153,8 @@ def execute(program: Optional[str], table: Optional[list] = None) -> Optional[fl
 # -- scoring ---------------------------------------------------------------------------
 
 def gold_value(exe_ans, program: str = "", table: Optional[list] = None) -> Optional[float]:
+    if str(exe_ans).strip().lower() in ("yes", "no"):
+        return 1.0 if str(exe_ans).strip().lower() == "yes" else 0.0
     if exe_ans not in (None, ""):
         try:
             return float(str(exe_ans).replace(",", ""))

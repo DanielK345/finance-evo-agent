@@ -28,6 +28,9 @@ class Prediction:
     tokens_out: int = 0
     repaired: bool = False
     truncated: bool = False
+    votes: list = field(default_factory=list)       # sizes of the value groups (self-consistency)
+    greedy_ea: Optional[bool] = None                # before the vote
+    greedy_pa: Optional[bool] = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -96,7 +99,52 @@ class Generator:
                                      truncated))
         if c.repair:
             self._repair(items, messages, preds)
+        if c.samples > 1:
+            self._vote(items, [self.model.prompt(m, thinking) for m in messages], preds, thinking, cap)
         return preds
+
+    def _samples(self, prompts: list[str], k: int, cap: int) -> list[list[tuple]]:
+        """k sampled answers per prompt, cached per (prompt, sample index)."""
+        t = self.cfg.sample_temperature
+        keys = [[hashlib.sha256(json.dumps([self.model.name, cap, t, p, j]).encode()).hexdigest() for j in range(k)]
+                for p in prompts]
+        missing = [(key, p) for p, ks in zip(prompts, keys) for key in ks if key not in self.cache.data]
+        if missing:
+            outs = self.model.generate([p for _, p in missing], cap, t)
+            self.tokens_in += sum(o[1] for o in outs)
+            self.tokens_out += sum(o[2] for o in outs)
+            self.cache.add([(key, list(o)) for (key, _), o in zip(missing, outs)])
+        return [[tuple(self.cache.data[key]) for key in ks] for ks in keys]
+
+    def _vote(self, items, prompts, preds: list[Prediction], thinking: bool, cap: int) -> None:
+        """Majority vote over executed values; a tie goes to the greedy answer, whose program is kept if it wins."""
+        for it, p, outs in zip(items, preds, self._samples(prompts, self.cfg.samples - 1, cap)):
+            p.greedy_ea, p.greedy_pa = p.ea, p.pa
+            cands = [(p.program, p.value, True)]
+            for raw, tin, tout in outs:
+                p.tokens_in += tin
+                p.tokens_out += tout
+                cut = thinking and tout >= cap and "</think>" not in raw
+                program = None if cut else extract_program(raw)
+                cands.append((program, execute(program, it.table) if program else None, False))
+            groups: list[list] = []
+            for program, value, greedy in cands:
+                if value is None:
+                    continue
+                group = next((g for g in groups if ea_match(value, g[0][1])), None)
+                if group is None:
+                    groups.append(group := [])
+                group.append((program, value, greedy))
+            if not groups:
+                continue
+            best = max(groups, key=lambda g: (len(g), any(m[2] for m in g)))
+            p.votes = sorted((len(g) for g in groups), reverse=True)
+            if any(m[2] for m in best):
+                continue                                # the greedy answer won: nothing changes
+            programs = [m[0] for m in best]
+            program = max(programs, key=programs.count)
+            p.program, p.value = program, execute(program, it.table)
+            p.ea, p.pa = ea_match(p.value, it.gold_val), pa_match(program, it.program)
 
     def _score(self, item: Item, program, raw, ids, tin, tout, truncated) -> Prediction:
         value = execute(program, item.table) if program else None
@@ -127,4 +175,7 @@ def summarize(preds: list[Prediction]) -> dict:
     return {"n": len(preds), "ea": sum(p.ea for p in preds) / n, "pa": sum(p.pa for p in preds) / n,
             "no_program": sum(not p.program for p in preds), "not_run": sum(p.value is None for p in preds),
             "repaired": sum(p.repaired for p in preds), "truncated": sum(p.truncated for p in preds),
-            "avg_tokens_out": sum(p.tokens_out for p in preds) / n}
+            "avg_tokens_out": sum(p.tokens_out for p in preds) / n,
+            "greedy_ea": sum(p.ea if p.greedy_ea is None else p.greedy_ea for p in preds) / n,
+            "greedy_pa": sum(p.pa if p.greedy_pa is None else p.greedy_pa for p in preds) / n,
+            "unanimous": sum(len(p.votes) == 1 for p in preds) / n}

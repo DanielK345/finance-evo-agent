@@ -1,0 +1,14 @@
+# Self-consistency benchmark: Qwen3-4B-Instruct-2507, the 2_brief prompt, 3 kNN examples from the
+# split's own train set, one repair, then 4 more answers at temperature 0.7 and a majority vote on
+# the executed value. Each row also reports the greedy answer before the vote.
+# FinQA (finqa/, English, official splits) has gold answers on test too.
+config: configs/acelite.yaml
+variants:
+  - name: vinumqa_dev_sc
+    set: &sc {model: {name: Qwen/Qwen3-4B-Instruct-2507},
+              generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true, samples: 5}}
+  - name: finqa_dev_sc
+    set: {<<: *sc, data_dir: finqa}
+  - name: finqa_test_sc
+    split: test
+    set: {<<: *sc, data_dir: finqa}

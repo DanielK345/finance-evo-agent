@@ -14,18 +14,23 @@ from pathlib import Path
 
 from .config import load_config
 from .data import DATA_DIR
-from .evaluate import make_generator, mcnemar, predict, write_json
+from .data import load_split
+from .evaluate import data_dir_of, make_generator, mcnemar, predict, write_json
 from .generator import summarize
 
 
 def render(rows: list[dict], model: str) -> str:
-    lines = [f"# Generator comparison on dev ({rows[0]['n']} questions, empty playbook)", "", f"Model {model}", "",
-             "| Variant | EA | PA | ΔEA (p) | No program | Not run | Truncated | Repaired | Out tokens | Minutes |",
-             "|---|---:|---:|---|---:|---:|---:|---:|---:|---:|"]
+    lines = ["# Generator comparison (empty playbook)", "", f"Model {model}", "",
+             "| Variant | Data | n | EA | PA | Greedy EA / PA | Unanimous | ΔEA (p) | No program | Not run | "
+             "Truncated | Repaired | Out tokens | Minutes |",
+             "|---|---|---:|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---:|"]
     for r in rows:
         d = r.get("delta")
         delta = f"{100 * d['ea']:+.2f} vs {d['against']} ({d['p_value']:g})" if d else "-"
-        lines.append(f"| {r['name']} | {100 * r['ea']:.2f} | {100 * r['pa']:.2f} | {delta} | {r['no_program']} | "
+        where = f"{r.get('data', 'data')}/{r.get('split', 'dev')}"
+        greedy = f"{100 * r.get('greedy_ea', r['ea']):.2f} / {100 * r.get('greedy_pa', r['pa']):.2f}"
+        lines.append(f"| {r['name']} | {where} | {r['n']} | {100 * r['ea']:.2f} | {100 * r['pa']:.2f} | {greedy} | "
+                     f"{100 * r.get('unanimous', 1):.0f}% | {delta} | {r['no_program']} | "
                      f"{r['not_run']} | {r['truncated']} | {r['repaired']} | {r['avg_tokens_out']:.0f} | {r['minutes']} |")
     return "\n".join(lines) + "\n"
 
@@ -44,10 +49,14 @@ def compare_run(spec_path: str, out_dir: str, model=None, commit=None, data_dir:
         cfg = load_config(spec.get("config"), variant.get("set") or {})
         gen, _, dev = make_generator(cfg, out, model, data_dir)
         model = gen.model                                  # loaded once
-        preds = predict(gen, dev[:limit] if limit else dev, None, on_chunk=commit)
+        split = variant.get("split", "dev")
+        items = dev if split == "dev" else load_split(split, data_dir_of(cfg, data_dir), cfg.generator.prompt)
+        if any(it.gold_val is None for it in items):
+            raise ValueError(f"{name}: split {split!r} of {data_dir_of(cfg, data_dir)} has no gold answers")
+        preds = predict(gen, items[:limit] if limit else items, None, on_chunk=commit)
         correct[name] = [p.ea for p in preds]
         row = dict(summarize(preds), name=name, minutes=round((time.time() - t0) / 60, 1),
-                   generator=cfg.to_dict()["generator"])
+                   generator=cfg.to_dict()["generator"], data=cfg.data_dir or "data", split=split)
         against = variant.get("against")
         if against:
             base = next(r for r in rows if r["name"] == against)
