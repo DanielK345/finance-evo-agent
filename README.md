@@ -68,67 +68,192 @@ The technical briefing from the engineering team is attached below.
 
 ---
 
-## 🧠 Technical Briefing: How EvoAgent Works
+## 🧠 Architecture
 
-*(See `data_description.md` for full details on the dataset and the FinQA DSL syntax).*
+This repository holds two systems. They share the model, the DSL executor and the data (see `data_description.md` for the dataset and the DSL).
+
+| System | What evolves | Entry points | Role |
+|---|---|---|---|
+| **EvoAgent** | One prompt strategy: instructions, reasoning format, few-shot examples | `main.py`, `run_modal.py` | Base loop, checked by the Stage 0–4 graders |
+| **EvoACE** | The strategy (outer loop) **and** a playbook of short rules retrieved per question (inner loop) | `ace_main.py`, `run_modal_ace.py` | Phase 3 system, built on EvoAgent |
+
+Neither system trains model weights. Only the text the model reads changes.
+
+### 1. EvoAgent: the base loop
 
 ```mermaid
-graph TD
-    classDef action fill:#eef2ff,stroke:#6366f1,stroke-width:2px,color:#1e1b4b,font-weight:bold;
-    classDef code fill:#ffffff,stroke:#a5b4fc,stroke-width:1px,color:#6366f1,font-size:12px,font-style:italic;
-    classDef gate fill:#fee2e2,stroke:#ef4444,stroke-width:2px,color:#7f1d1d,font-weight:bold;
-    classDef vault fill:#fef3c7,stroke:#f59e0b,stroke-width:2px,color:#78350f,font-weight:bold;
-    classDef start fill:#d1fae5,stroke:#10b981,stroke-width:3px,color:#064e3b,font-weight:bold;
-
-    START(["<b>[Stage 0]</b><br/>🌱 Seed strategy<br/><span style='font-size:11px'>strategy.make_seed_strategy()</span>"]):::start
-
-    subgraph HARNESS["🧭 harness.py — orchestrates every iteration"]
-        L4["<b>[Stage 1]</b><br/>📝 Test it<br/><span style='font-size:11px'>executor.evaluate()</span><br/><i>Run on train + dev, score<br/>right vs. wrong, classify by type</i>"]:::action
-
-        L5["<b>[Stage 2]</b><br/>🔍 Reflect<br/><span style='font-size:11px'>self_reflector.reflect_self()</span><br/><i>Force JSON: failure_patterns,<br/>hypothesis, accuracy_by_type</i>"]:::action
-
-        L2["<b>[Stage 3]</b><br/>✍️ Rewrite<br/><span style='font-size:11px'>self_proposer.propose_self()</span><br/><i>New prompt + cot_format,<br/>dynamic few-shot from failures</i>"]:::action
-
-        L3{"<b>[Stage 4]</b><br/>✅ Sanity check<br/><span style='font-size:11px'>harness.run_smoke_test()</span><br/><i>Valid DSL? Not truncating?</i>"}:::gate
-
-        L1["<b>[Stage 4]</b><br/>🏅 Pick parent<br/><span style='font-size:11px'>harness.select_parent_strategy()</span><br/><i>AFO: best / original / latest</i>"]:::action
-
-        L1 --> L2
-        L2 --> L3
-        L3 -->|"invalid → retry (max 3x)"| L2
-        L3 -->|"valid"| L4
-        L4 --> L5
-        L5 --> L1
+flowchart LR
+    SEED(["Seed strategy"]) --> PARENT
+    subgraph LOOP["One iteration, repeated T times (src/harness)"]
+        PARENT["Pick parent<br/>select_parent_strategy"] --> PROPOSE["Rewrite strategy<br/>propose_self"]
+        PROPOSE --> SMOKE{"Smoke test<br/>run_smoke_test"}
+        SMOKE -- "fails: retry, max 3" --> PROPOSE
+        SMOKE -- "passes" --> EVAL["Score on train + dev<br/>executor.evaluate"]
+        EVAL --> REFLECT["Reflect on train failures<br/>reflect_self"]
+        REFLECT --> PARENT
     end
-
-    BUDGET[("💰 TokenMonitor<br/><span style='font-size:11px'>executor.TokenBudget</span><br/><i>Track qwen_input/output + meta_total<br/>detect runaway prompts, not a full-run cap</i>")]:::vault
-    DECODE[("⚙️ Decode cap<br/><span style='font-size:11px'>model.max_new_tokens</span><br/><i>direct: 256-512<br/>short reasoning: 1024-2048<br/>CoT: up to 4096<br/>8192: debug only</i>")]:::vault
-
-    START --> L1
-    L2 -.->|"add_meta()"| BUDGET
-    L5 -.->|"add_meta()"| BUDGET
-    L4 -.->|"add_eval()"| BUDGET
-    L4 -.->|"sets per strategy"| DECODE
-
-    GOAL["📈 history.jsonl grows each round<br/><span style='font-size:11px'>analysis.plot_learning_curve()</span><br/><i>dev accuracy should climb</i>"]:::start
-    L4 -.-> GOAL
+    EVAL --> HIST[("history.jsonl")]
+    HIST --> BEST(["Best dev strategy<br/>used for the test set"])
 ```
 
-## 📂 Your Arsenal (The Codebase)
+Each iteration does five things:
 
-Do not get overwhelmed. You only need to edit the files marked with "**[Stage X]**".
+1. **Pick a parent** (AFO). By default this is the best strategy so far.
+2. **Rewrite.** Qwen writes new instructions. A training example from the weakest question type is added as a few-shot example.
+3. **Smoke test.** The new strategy runs on 5 questions. It is rejected if no program can be extracted or if the output comes close to the token cap.
+4. **Score.** Every program is executed and its result is compared with the gold answer, on both train and dev.
+5. **Reflect.** Qwen reads the train failures and returns JSON with the failure patterns and a hypothesis.
 
-**The Core Engine (Where you write code):**
-- `src/sandbox.py` — [Stage 0] Zero-shot baseline prediction sandbox.
-- `src/executor.py` — [Stage 1] Evaluation engine and token budget tracking.
-- `src/self_reflector.py` — [Stage 2] Error analysis and failure category logger.
-- `src/self_proposer.py` — [Stage 3] Strategy proposer and dynamic few-shot generator.
-- `src/harness.py` — [Stage 4] Iterative optimization loop and parent strategy selection.
+### 2. EvoACE: two loops
 
-**The Infrastructure (Do not touch):**
-- `main.py` / `submit.py` / `run_modal.py` — Your CLI runners and cloud execution scripts.
-- `src/model.py` / `src/evaluator.py` / `src/strategy.py` — SGLang inference, DSL execution, and dataclasses.
-- `graders/` — Step-by-step local validation suites (runs instantly to check your work).
+The **outer loop** is EvoAgent applied to a *scaffold*: the fixed part of the prompt. Inside each outer iteration, an **inner ACE loop** runs over a slice of the training set and builds a *playbook*: at most 30 one-sentence rules such as "When asked for a growth rate, use `subtract(new, old), divide(#0, old)`". For each question, only the rules relevant to it are retrieved.
+
+```mermaid
+flowchart TB
+    subgraph OUTER["Outer loop: EvoAgent over scaffolds (src/ace/evoace.py)"]
+        direction LR
+        P["Pick parent scaffold<br/>AFO best"] --> R["Rewrite scaffold<br/>Qwen, propose_self"]
+        R --> S{"Smoke test<br/>5 train questions"}
+        S -- "fails: retry, max 3" --> R
+        S -- "passes" --> W["Warm start<br/>parent playbook,<br/>proven rules move into the scaffold"]
+    end
+
+    subgraph INNER["Inner loop: one ACE pass over a train slice (src/ace/loop.py)"]
+        direction LR
+        G["Generate<br/>Qwen + retrieved rules"] --> X["Execute and diagnose<br/>EA, PA, error type"]
+        X -- "failure" --> RF["Reflector<br/>DeepSeek writes one rule"]
+        RF --> Q{"Quality gate,<br/>then Verify-Iterate"}
+        Q -- "rule fixes its own question" --> C["Curator<br/>quota, A/B test, dedup"]
+        C --> PB[("Playbook<br/>max 30 rules")]
+        PB --> G
+        PB -.-> M["Maintenance every 60 questions<br/>lift, tiers, ablation, checkpoints"]
+    end
+
+    W --> G
+    M --> D{"Dev: selected playbook<br/>vs empty playbook<br/>paired McNemar test"}
+    D --> OR["Outer reflection<br/>DeepSeek, train signals only"]
+    OR --> H[("history.jsonl")]
+    H --> P
+    D --> BEST(["best/: scaffold + playbook<br/>used for submission.csv"])
+```
+
+**Outer loop.** This is the same loop as EvoAgent, with two additions:
+- A new scaffold starts from its parent's playbook.
+- Rules can move between the two layers:
+  - *Promotion:* a rule that stayed in Tier 1 over two outer iterations and is retrieved often moves into the scaffold.
+  - *Demotion:* a scaffold change that helps one question cluster but hurts others becomes a candidate rule.
+
+**Inner loop.** The loop works on mini-batches of 16 training questions:
+1. Up to 7 rules are retrieved per question. The score combines semantic similarity, BM25 on Vietnamese syllables, the rule's measured value, and how recent it is.
+2. Qwen writes a program, which is then executed.
+3. Every failure is diagnosed by rules (wrong number, wrong operation, missing step, …).
+4. The reflector writes one general rule for the failure.
+5. The rule must pass static checks: DSL syntax, no question-specific numbers or company names, no `×100`, no duplicates.
+6. The rule must then fix its own question within 3 rounds (Verify-Iterate).
+7. The curator applies a per-cluster quota, an A/B test on other failures, and deduplication.
+
+**Maintenance and selection.** Every 60 questions (by default), the loop measures each rule's lift on held-out training questions. It then promotes stable rules to Tier 1, drops harmful ones, and re-scores dev.
+- **Checkpoints:** every checkpoint starts as the *empty* playbook with the control's score. A playbook is therefore handed back only if it beats the control.
+- **Which checkpoint is used:** by default, the one with the best EA whose PA is no more than 0.02 below the control.
+
+**Data rules:**
+- Gold programs and reflection use **train** only.
+- **Dev** is used only for selection, and every dev number is reported next to the empty-playbook control.
+- **Test** is predicted once.
+
+| Role | Who | Runs on |
+|---|---|---|
+| Generator and scaffold proposer | Qwen3.5-4B-AWQ on SGLang | Modal GPU (A10G) |
+| Reflector (inner rules, demotion, outer reflection) | DeepSeek `deepseek-flash` via API (`reflector.backend=qwen` switches back to Qwen) | DeepSeek API |
+| Diagnosis, quality gate, curator, retrieval | Deterministic Python | Same Modal container |
+| Executor and metrics (EA, PA, outcome classes) | `src/evaluator` | Same Modal container |
+
+The run variants share one code path and differ only in config:
+
+| Variant | Outer loop | Inner loop | Config |
+|---|---|---|---|
+| `control` | none | none (empty playbook) | `configs/control_vi.yaml` |
+| `B` | none (frozen scaffold) | yes | `configs/ace_vi.yaml`, `configs/ace_vi_smoke.yaml` |
+| `A` | yes | yes | `configs/evoace_vi.yaml`, `configs/evoace_vi_budget.yaml` |
+
+### 3. What one prompt looks like
+
+```text
+system     role · DSL rules · scaffold instruction · promoted rules · few-shot examples   <- same for every question (prefix cache)
+user       recall question: which rules apply?
+assistant  the rules retrieved for this question
+user       context · question · output rule ("PROGRAM: ...")
+```
+
+### 4. Running on Modal
+
+```mermaid
+flowchart LR
+    subgraph LOCAL["Your machine"]
+        ENV[".env<br/>DEEPSEEK_API_KEY"]
+        CLI["run_modal_ace.py<br/>ace_smoke · ace_train · ace_eval"]
+        OUT[("runs/evoace/run_id/<br/>reports and traces")]
+    end
+    subgraph MODAL["Modal"]
+        TRAIN["train: one container per seed<br/>A10G, SGLang Qwen<br/>4 h cap, resumes from volume"]
+        VOL[("Volume evoagent-runs<br/>/runs/evoace/run_id/seed_n")]
+        HF[("Volume evoace-hf-cache<br/>model and embedder weights")]
+    end
+    DS["DeepSeek API"]
+    CLI --> TRAIN
+    ENV -- "API keys only, as a secret" --> TRAIN
+    TRAIN <--> DS
+    HF --> TRAIN
+    TRAIN -- "commit every 4 batches" --> VOL
+    VOL -- "ace_report · ace_get" --> OUT
+```
+
+- `.env` is never copied into the image.
+- A container that dies or times out resumes from the volume, both on retry and when the same command is run again.
+
+Every run writes the following evidence:
+- `report.md`: dev results vs control with McNemar p, inner-loop yield per stage, the final playbook, rejection reasons, and cost;
+- `evoace_proof.json`;
+- `evolution_proof.json`, in this repo's original proof format;
+- per-question results and per-step traces (`steps.jsonl`, `curator.jsonl`, `reflector_calls.jsonl`).
+
+Step-by-step commands are in [`docs/innovations/EVOACE_RUN_GUIDE.md`](docs/innovations/EVOACE_RUN_GUIDE.md), and the design rationale is in [`docs/innovations/EVOAGENT_ACE_COMBINED.md`](docs/innovations/EVOAGENT_ACE_COMBINED.md).
+
+## 📂 Codebase map
+
+| Path | Contents |
+|---|---|
+| `src/sandbox.py` | **[Stage 0]** zero-shot baseline (`run_sandbox_prediction`) |
+| `src/executor/` | **[Stage 1]** `evaluate()`, `TokenBudget`, prompt building |
+| `src/reflector/` (re-exported by `src/self_reflector.py`) | **[Stage 2]** `reflect_self()` |
+| `src/proposer/` (re-exported by `src/self_proposer.py`) | **[Stage 3]** `propose_self()`, DSL validation, dynamic few-shot |
+| `src/harness/` | **[Stage 4]** `run_evoagent()`, `run_smoke_test()`, `select_parent_strategy()` |
+| `src/model/` | SGLang inference for Qwen |
+| `src/evaluator/` | DSL executor; EA, PA, outcome classes and plan families (`metrics.py`) |
+| `src/strategy/` | Strategy dataclasses, the seed and Vietnamese ACE scaffolds, `StrategyHistory` |
+| `src/analysis/` | Learning curve |
+| `src/ace/` | EvoACE modules (listed below) |
+| `configs/` | EvoACE presets: `ace_vi_fake` (offline, fake model), `ace_vi_smoke`, `ace_vi` (B), `evoace_vi` (A), `evoace_vi_budget`, `control_vi` |
+| `main.py`, `run_modal.py`, `submit.py` | EvoAgent CLI, Modal app and submission |
+| `ace_main.py`, `run_modal_ace.py` | EvoACE CLI and Modal app |
+| `graders/`, `tests/` | Stage graders; unit and end-to-end tests (`pytest tests`) |
+
+The EvoACE modules in `src/ace/`:
+
+| Module | Role |
+|---|---|
+| `evoace.py` | Outer loop |
+| `loop.py` | Inner pass |
+| `playbook.py` | Playbook |
+| `retrieval.py` | Rule retrieval |
+| `reflector.py` | Reflector (DeepSeek, OpenAI, Qwen, or fake) |
+| `gate.py` | Quality gate |
+| `curator.py` | Curator |
+| `diagnosis.py` | Failure diagnosis |
+| `clusters_vi.json` | Vietnamese question clusters |
+| `runner.py` | Batched generation with a prompt-hash cache |
+| `report.py` | Evidence reports and the McNemar test |
+| `config.py` | YAML configuration |
 
 ---
 
@@ -229,3 +354,5 @@ Your goal is to optimize your EvoAgent to achieve the highest possible accuracy 
 How you improve the system from here is entirely up to your team's creativity and engineering skills. 
 
 👉 **[Read `docs/PHASE3_KAGGLE.md` for Kaggle rules and scoring, then `docs/THINKFLIC_SUBMISSION.md` for the final assessment package.]**
+
+This repository's Phase 3 system is **EvoACE** (see [Architecture, section 2](#2-evoace-two-loops)). To run it, follow [`docs/innovations/EVOACE_RUN_GUIDE.md`](docs/innovations/EVOACE_RUN_GUIDE.md).
