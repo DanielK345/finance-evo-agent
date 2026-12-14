@@ -1,0 +1,16 @@
+# Offline wiring check: no GPU, no API. The FAKE model answers from gold with a
+# fixed probability; its numbers say nothing about Qwen. Use it to test the
+# pipeline, traces and evidence before paying for a Modal run.
+run: {variant: A, name: evoace_fake}
+model: {backend: fake}
+reflector: {backend: fake}
+retrieval: {embedder: hashing}
+data:
+  train_slice: 64
+  holdout_size: 40
+  dev_size: 60
+  strata: {"1": 24, "2": 24, "3": 10, "4": 4, "5+": 2}
+schedule: {batch_size: 16, eval_every: 32}
+ab: {min_processed: 16, min_candidates: 6, questions: 12}
+maintenance: {lift_size: 20, tier1_min_age: 32, final_prune_size: 20}
+outer: {T: 3, promote_min_iters: 2, promote_min_retrieval_share: 0.05}

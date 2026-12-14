@@ -1,0 +1,5 @@
+# Rollout step 2 — control: a scaffold with an EMPTY playbook on all 584 dev
+# questions, per-question logs. Default scaffold: the Vietnamese ACE port.
+# For the best EvoAgent strategy pass --scaffold-path <iter_XXX_strategy.json>.
+run: {variant: control, name: control}
+model: {name: QuantTrio/Qwen3.5-4B-AWQ, gpu_memory_utilization: 0.7}
