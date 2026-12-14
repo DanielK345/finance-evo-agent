@@ -8,6 +8,7 @@ numpy>=1.26.0
 sentence-transformers>=2.7.0
 scipy>=1.12.0
 tqdm>=4.66.0
+pyyaml>=6.0
 
 # Modal-only inference stack:
 # Do not install these in the local .venv for the normal cloud workflow.

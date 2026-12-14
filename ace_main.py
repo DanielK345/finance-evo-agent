@@ -25,6 +25,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore", message="resource_tracker")
+for _stream in (sys.stdout, sys.stderr):  # Vietnamese reports on a cp1252 Windows console
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 
 def main() -> None:

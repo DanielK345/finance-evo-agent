@@ -75,6 +75,12 @@ if modal.is_local():
     # Only on your machine: the container gets the keys from the secret, not from a file.
     import sys as _sys
 
+    for _stream in (_sys.stdout, _sys.stderr):  # Vietnamese reports on a cp1252 Windows console
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
     _sys.path.insert(0, str(Path(__file__).resolve().parent))
     from src.ace.dotenv import load_dotenv
 
