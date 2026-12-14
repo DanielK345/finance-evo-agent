@@ -26,35 +26,65 @@ def _format_table(table: list[list[str]]) -> str:
     return "\n".join(" | ".join(str(cell) for cell in row) for row in table)
 
 
-def _load_json_split(path: Path) -> list[dict]:
+def _clean_value_cell(cell) -> str:
+    return str(cell).replace("$", "").replace(",", "").strip()
+
+
+def _format_table_clean(table: list[list[str]]) -> str:
+    """
+    ViNumQA's table rendering (vinumqa/_prompt_text.py::table_to_str): '$' and
+    thousands commas removed from value cells, a markdown rule after the header.
+    Row labels (first cell) stay verbatim: table_* matches them against the raw
+    table, so a label shown without its comma would no longer match.
+    """
+    rows = [r for r in (table or []) if isinstance(r, list) and r]
+    if not rows:
+        return "Không có bảng."
+    lines = [" | ".join([str(r[0]).strip()] + [_clean_value_cell(c) for c in r[1:]]) for r in rows]
+    sep = " | ".join(["---"] * len(rows[0]))
+    return "\n".join([lines[0], sep] + lines[1:])
+
+
+def build_context(item: dict, style: str = "plain") -> str:
+    """
+    Context text of one raw example.
+
+    plain    pre_text, "Bảng:" + raw table, post_text (the repo's original format).
+    vinumqa  "Pre-text: … / Post-text: … / Bảng: …" with the clean table, the way
+             ViNumQA shows the context (vinumqa/prompts.py::_user_engineered).
+    """
+    pre_str = " ".join(item.get("pre_text") or []).strip()
+    post_str = " ".join(item.get("post_text") or []).strip()
+    table = item.get("table") or []
+    if style == "vinumqa":
+        return f"Pre-text: {pre_str}\nPost-text: {post_str}\nBảng:\n{_format_table_clean(table)}"
+    if style != "plain":
+        raise ValueError(f"context style must be plain or vinumqa, not {style!r}")
+    table_str = _format_table(table).strip()
+    context_parts = []
+    if pre_str:
+        context_parts.append(pre_str)
+    if table_str:
+        context_parts.append("Bảng:\n" + table_str)
+    if post_str:
+        context_parts.append(post_str)
+    return "\n\n".join(context_parts).strip()
+
+
+def _load_json_split(path: Path, context_style: str = "plain") -> list[dict]:
     """
     Parse a program-generation format JSON file into a flat list of examples.
 
-    Each example has: id, context (pre_text + table + post_text), question, answer (program), exe_ans.
+    Each example has: id, context (pre_text + table + post_text, see build_context),
+    question, answer (program), exe_ans.
     """
     with path.open("r", encoding="utf-8") as f:
         raw = json.load(f)
 
     examples = []
     for item in raw:
-        pre_text = item.get("pre_text") or []
         table = item.get("table") or []
-        post_text = item.get("post_text") or []
-        
-        pre_str = " ".join(pre_text).strip()
-        post_str = " ".join(post_text).strip()
-        table_str = _format_table(table).strip()
-        
-        context_parts = []
-        if pre_str:
-            context_parts.append(pre_str)
-        if table_str:
-            context_parts.append("Bảng:\n" + table_str)
-        if post_str:
-            context_parts.append(post_str)
-            
-        context = "\n\n".join(context_parts).strip()
-        
+        context = build_context(item, context_style)
         qa = item.get("qa") or {}
         question = qa.get("question", "").strip()
         program = qa.get("program", "").strip()

@@ -162,8 +162,32 @@ PROMOTED_HEADER = "QUY TẮC ĐÃ ĐƯỢC KIỂM CHỨNG (áp dụng cho mọi 
 TRAIN_EXAMPLES_HEADER = "Các câu hỏi tương tự đã có lời giải đúng (tham khảo cách lập chương trình):"
 
 
+def scaffold_layout(strategy: "Strategy") -> str:
+    """'vinumqa' when the scaffold's template is a whole system prompt (ViNumQA's), else 'evoace'."""
+    return (getattr(strategy.metadata, "extra", None) or {}).get("layout", "evoace")
+
+
+def _promoted_block(strategy: "Strategy") -> str:
+    promoted = [r.strip() for r in getattr(strategy, "promoted_rules", []) or [] if r.strip()]
+    return PROMOTED_HEADER + "\n" + "\n".join(f"- {r}" for r in promoted) if promoted else ""
+
+
+def _vinumqa_system_message(strategy: "Strategy") -> str:
+    """The scaffold's template is the whole system prompt; promoted rules go just before its examples."""
+    from src.executor.prompt_vinumqa import EXAMPLES_START
+
+    text = strategy.prompt_template.strip() + "\n"
+    promoted = _promoted_block(strategy)
+    if promoted:
+        i = text.find(EXAMPLES_START)
+        text = (text[:i] + promoted + "\n" + text[i:]) if i != -1 else (text + "\n" + promoted + "\n")
+    return text
+
+
 def build_system_message(strategy: "Strategy") -> str:
     """System message for the EvoACE layout: role, DSL rules, scaffold instruction, promoted rules, few-shot."""
+    if scaffold_layout(strategy) == "vinumqa":
+        return _vinumqa_system_message(strategy)
     parts = [_SYSTEM_MESSAGE, _DSL_BLOCK.strip()]
     instruction = strategy.prompt_template.strip()
     if instruction:
@@ -206,6 +230,14 @@ def build_messages(
         for q, prog in train_examples:
             lines.append(f"- Câu hỏi: {q}\n  Chương trình: {prog}")
         parts.append("\n".join(lines))
+    if scaffold_layout(strategy) == "vinumqa" and strategy.cot_format == "none":
+        from src.executor.prompt_vinumqa import USER_TAILS, USER_TEMPLATE
+
+        if reasoning not in USER_TAILS:
+            raise ValueError(f"reasoning must be one of {REASONING_MODES}, not {reasoning!r}")
+        parts.append(USER_TEMPLATE.format(question=question, passage=passage, tail=USER_TAILS[reasoning]))
+        messages.append({"role": "user", "content": "\n\n".join(parts)})
+        return messages
     parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
     if strategy.cot_format != "none":
         parts.append(output_rule(strategy.cot_format, allow_invalid=False))
@@ -229,4 +261,5 @@ __all__ = [
     "build_system_message",
     "output_rule",
     "reasoning_rule",
+    "scaffold_layout",
 ]

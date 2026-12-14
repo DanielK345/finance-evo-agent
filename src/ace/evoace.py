@@ -40,7 +40,7 @@ from typing import Callable, Optional
 
 from src.data import _load_json_split
 from src.evaluator.metrics import check_gold
-from src.strategy.helpers import make_ace_scaffold_vi, make_seed_strategy
+from src.strategy.helpers import make_ace_scaffold_vi, make_seed_strategy, make_vinumqa_scaffold_vi
 from src.strategy.main import StrategyHistory
 from src.strategy.models import CoTFormat, Reflection, RetrievalConfig, Strategy
 
@@ -110,9 +110,10 @@ def config_hash(cfg: EvoACEConfig) -> str:
 
 
 def load_items(cfg: EvoACEConfig, clusters: ClusterSet, data_dir: Path = DATA_DIR):
-    train = items_from_rows(_load_json_split(data_dir / "train.json"), clusters)
-    dev = items_from_rows(_load_json_split(data_dir / "dev.json"))
-    test = items_from_rows(_load_json_split(data_dir / "test.json"))
+    style = cfg.data.context_style
+    train = items_from_rows(_load_json_split(data_dir / "train.json", style), clusters)
+    dev = items_from_rows(_load_json_split(data_dir / "dev.json", style))
+    test = items_from_rows(_load_json_split(data_dir / "test.json", style))
     if cfg.data.dev_size:
         import random
         rng = random.Random(cfg.run.seed)
@@ -169,6 +170,8 @@ def make_scaffold(cfg: EvoACEConfig, scaffold_path: Optional[str] = None) -> Str
     source = f"path:{scaffold_path}" if scaffold_path else cfg.scaffold.source
     if source == "ace_vi":
         s = make_ace_scaffold_vi()
+    elif source == "vinumqa_vi":
+        s = make_vinumqa_scaffold_vi()
     elif source == "seed":
         s = make_seed_strategy()
     elif source.startswith("path:"):
@@ -192,7 +195,7 @@ def clone_scaffold(parent: Strategy, iteration: int) -> Strategy:
     s.metadata.iteration = iteration
     s.metadata.dev_accuracy = None
     s.metadata.train_accuracy = None
-    s.metadata.extra = {k: v for k, v in parent.metadata.extra.items() if k == "scaffold"}
+    s.metadata.extra = {k: v for k, v in parent.metadata.extra.items() if k in ("scaffold", "layout")}
     s.metadata.extra["fallback_copy_of"] = parent.id
     return s
 

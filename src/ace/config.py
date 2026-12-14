@@ -47,7 +47,7 @@ class GenerationCfg:
 
 @dataclass
 class ScaffoldCfg:
-    source: str = "ace_vi"        # ace_vi | seed | path:<strategy.json>
+    source: str = "ace_vi"        # ace_vi | vinumqa_vi | seed | path:<strategy.json>
     cot_format: Optional[str] = None  # override the scaffold's cot_format (none | stepbystep | chain)
 
 
@@ -58,6 +58,7 @@ class DataCfg:
     dev_size: Optional[int] = None  # None = all 584
     holdout_size: int = 100       # train questions held out (never in the slice) for lift and A/B fallback
     skip_gold_mismatch: bool = True
+    context_style: str = "plain"  # plain (repo format) | vinumqa (Pre-text/Post-text/Bảng, clean table; src/data.py)
 
 
 @dataclass

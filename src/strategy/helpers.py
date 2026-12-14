@@ -132,3 +132,23 @@ def make_ace_scaffold_vi(cot_format: CoTFormat = CoTFormat.NONE) -> Strategy:
         retrieval_config=RetrievalConfig(enabled=True),
         metadata=StrategyMetadata(iteration=0, extra={"scaffold": "ace_vi"}),
     )
+
+
+def make_vinumqa_scaffold_vi() -> Strategy:
+    """
+    ViNumQA's engineered prompt as a scaffold (src/executor/prompt_vinumqa.py).
+
+    The template is the WHOLE system prompt (layout "vinumqa"): no repo DSL block,
+    its own two examples, and ViNumQA's user message. Use it with
+    generation.reasoning brief or think and data.context_style vinumqa.
+    """
+    from src.executor.prompt_vinumqa import VINUMQA_SYSTEM_PROMPT
+
+    return Strategy(
+        id=str(uuid.uuid4()),
+        prompt_template=VINUMQA_SYSTEM_PROMPT,
+        cot_format=CoTFormat.NONE,
+        few_shot_examples=[],
+        retrieval_config=RetrievalConfig(enabled=True),
+        metadata=StrategyMetadata(iteration=0, extra={"scaffold": "vinumqa_vi", "layout": "vinumqa"}),
+    )
