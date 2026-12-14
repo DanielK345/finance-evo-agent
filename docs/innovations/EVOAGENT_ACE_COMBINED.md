@@ -406,6 +406,9 @@ Layout of each run on the volume:
 
 ### 5.6 Skeleton `run_modal_ace.py`
 
+The implemented app is `run_modal_ace.py` at the repo root; section 8 lists its commands.
+The skeleton below is the original sketch.
+
 ```python
 import modal
 
@@ -552,3 +555,104 @@ Estimate from a smoke run instead of guessing:
    incomparable.
 3. **Scope:** stop after variant C if it captures most of the gain, or build
    B and then A.
+
+---
+
+## 8. Implementation status and how to run
+
+### 8.1 Status against the rollout plan
+
+| # | Step | Status |
+|---|---|---|
+| 0 | Fix the harness | Done |
+| 1 | One evaluator | Done. `src/evaluator/metrics.py` (EA, PA, outcome classes, plan family). With the executor's `%` and `(79)` fixes, gold programs reproduce `exe_ans` on 2,983 / 2,986 train and 584 / 584 dev rows (`scripts/check_gold.py`). The 3 train mismatches are skipped by the inner loop. |
+| 2 | Controls | Code ready: `configs/control_vi.yaml`. Not yet run on Modal. |
+| 3 | Variant C quick wins | Not built as a separate variant. The Vietnamese ACE scaffold (`make_ace_scaffold_vi`) and the system-message layout are the main quick wins and are in every variant. |
+| 4 | Variant B, minimal | Code ready: `ace_smoke` / `configs/ace_vi_smoke.yaml`. Not yet run on Modal. |
+| 5 | Variant B, full | Code ready: `configs/ace_vi.yaml`, 3 seeds via `ace_train`. Resume tested offline (killed mid-run, restarted, same result). |
+| 6 | Decision gate | `aggregate_seeds` computes it (mean ΔEA > seed std and > 0); `ace_report` prints it. |
+| 7 | Full EvoACE (A) | Code ready: `configs/evoace_vi.yaml`. |
+| 8 | Final | `ace_eval --split test` writes `test_predictions.json` and `submission.csv`. |
+
+All of steps 2–8 run end to end offline with a fake model (`configs/ace_vi_fake.yaml`). **No Qwen or Modal run has been made yet**, so there are no accuracy numbers.
+
+### 8.2 Code map
+
+| File | Role |
+|---|---|
+| `src/ace/config.py` | YAML config with dotted overrides; unknown keys are errors |
+| `src/ace/clusters.py`, `clusters_vi.json` | 14 Vietnamese clusters (keyword regex + gold plan family) |
+| `src/ace/diagnosis.py` | Rule-based failure diagnosis → playbook section |
+| `src/ace/playbook.py`, `retrieval.py` | Playbook (5 sections, ≤ 30 bullets, tiers, lift EMA); hybrid retrieval (semantic + syllable BM25 + value + freshness) |
+| `src/ace/runner.py` | Batched generation with a prompt-hash JSONL cache |
+| `src/ace/gate.py`, `reflector.py`, `curator.py` | Quality gate, inner reflector (qwen / openai / fake), curator stages S0–S4 |
+| `src/ace/loop.py` | Inner pass: mini-batches, Verify-Iterate, maintenance, checkpoints, early stop, resume |
+| `src/ace/evoace.py` | Outer loop: variants `control` / `B` / `A`, proposals, promotion and demotion, evidence |
+| `src/ace/report.py` | Exact McNemar, standard error, `report.md`, multi-seed aggregate |
+| `ace_main.py` | Local CLI: `train`, `eval`, `aggregate` |
+| `run_modal_ace.py` | Modal app; `run_modal.py` is unchanged |
+
+### 8.3 Running
+
+Offline, no GPU (checks wiring, traces and evidence; the numbers mean nothing):
+
+```bash
+python ace_main.py train --config configs/ace_vi_fake.yaml --out runs/evoace/fake/seed_42
+python ace_main.py eval --run-dir runs/evoace/fake/seed_42 --split dev
+pytest tests/test_evoace.py tests/test_modal_ace.py
+```
+
+On Modal (secret `huggingface` as for `run_modal.py`):
+
+```bash
+modal run run_modal_ace.py::ace_check                     # CPU, fake model: image + data + evidence
+modal run run_modal_ace.py::ace_smoke                     # step 4: variant B, 64 train / 120 dev, one A10G
+modal run --detach run_modal_ace.py::ace_train --run-id control_v1 --seeds 42 --config configs/control_vi.yaml
+modal run --detach run_modal_ace.py::ace_train --run-id b_v1 --seeds 42,43,44 --config configs/ace_vi.yaml
+modal run --detach run_modal_ace.py::ace_train --run-id a_v1 --seeds 42,43,44 --config configs/evoace_vi.yaml
+modal run run_modal_ace.py::ace_report --run-id b_v1      # report.md per seed + aggregate + decision gate
+modal run run_modal_ace.py::ace_get --run-id b_v1         # every trace -> runs/evoace/b_v1/
+modal run run_modal_ace.py::ace_eval --run-id a_v1 --seed 42 --split test   # submission.csv
+```
+
+- `--overrides "outer.T=2;data.train_slice=200"` changes config keys.
+- Starting the same `--run-id` again resumes every seed; `--fresh` deletes them first.
+- `EVOACE_GPU=A100` changes the GPU.
+- `EVOACE_OPENAI_SECRET=<secret name>` together with `--overrides "reflector.backend=openai"` uses an API reflector.
+- `ace_report --export-proof` copies the best seed's `evolution_proof.json` to the repo root, like `run_modal.py::get_proof`.
+
+### 8.4 Evidence written by every run
+
+`/runs/evoace/<run_id>/seed_<seed>/` on the `evoagent-runs` volume:
+
+- `manifest.json`: commit, config hash, data hashes, model, GPU, resumes, cumulative wall time.
+- `config.yaml`, `run.log`.
+- `history.jsonl` and `iter_XXX_strategy.json`, in the same format as the plain harness.
+- `iter_XXX_eval_{dev,dev_ctrl,train}.json`:
+  - per-question EA, PA, outcome, plan family, bullet ids and raw output;
+  - dev always sits next to its empty-playbook control.
+- `iter_XXX_reflection.json`.
+- `ace/iter_XXX/` holds the inner traces:
+  - `steps.jsonl`: one line per question;
+  - `curator.jsonl`: every candidate rule with the stage that admitted or rejected it;
+  - `reflector_calls.jsonl`;
+  - `maintenance.jsonl`;
+  - `checkpoints/`, `playbook.md`;
+  - `outer_events.json`: proposal, promotion and demotion.
+- `best/`: the scaffold and playbook used for dev and test predictions.
+- `evoace_proof.json` and `report.md`, which is also printed at the end of the run:
+  - dev vs control with McNemar p;
+  - inner-loop yield per stage;
+  - the final playbook;
+  - top rejection reasons;
+  - cost.
+- `evolution_proof.json` in the original repo's format. Its baseline is the iteration-0 scaffold with an empty playbook.
+
+### 8.5 Where the implementation differs from the plan
+
+- **Separate outer loop.** The outer loop is `src/ace/evoace.py`. It reuses `propose_self`, `select_parent_strategy` and `StrategyHistory` and leaves `src/harness/main.py` unchanged, so the Stage 0–4 graders and `run_modal.py` behave as before.
+- **Lift and A/B questions.** Lift and the A/B fallback use a held-out train subset outside the slice (`maintenance.lift_split: holdout`), not dev. This keeps dev a pure selection set (4.6).
+- **Generator cache.** The cache is an append-only JSONL file (`gen_cache.jsonl`), not SQLite. Appends never rewrite earlier lines, so a file that was committed part-way is still valid, and a resumed run keeps every committed entry.
+- **Cost accounting.** Tokens and yield are counted in the runner and reflector stats and reported in `report.md`, not in `TokenBudget`.
+- **Embedder.** The default is `paraphrase-multilingual-MiniLM-L12-v2` on CPU, chosen to leave GPU memory to SGLang. `bge-m3` can be set with `retrieval.embedder=sentence-transformers:BAAI/bge-m3`.
+- **Executor fix.** The executor now reads `20%` as 0.2 and the cells `(79)` and `$ -1046 ( 1046 )` as negative numbers. This also changes the plain harness: gold reproduction went from 2,906 to 2,983 of 2,986 on train.

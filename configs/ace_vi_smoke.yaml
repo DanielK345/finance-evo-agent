@@ -1,6 +1,6 @@
 # Rollout step 4 — variant B, minimal: frozen Vietnamese ACE scaffold, local
-# Qwen reflector, 64 training questions, dev subset of 120. About 20-40 min on
-# an A10G. Checks that the playbook changes and every rejection is logged.
+# Qwen reflector, 64 training questions, dev subset of 120, one A10G.
+# Checks that the playbook changes and every rejection is logged.
 run: {variant: B, name: evoace_smoke}
 model: {name: QuantTrio/Qwen3.5-4B-AWQ, gpu_memory_utilization: 0.7}
 reflector: {backend: qwen}

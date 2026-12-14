@@ -8,9 +8,9 @@ image and its `evoagent-runs` volume. Every run writes to
 checkpoint, so a killed or timed-out container resumes where it stopped when
 the same run_id and seed are started again.
 
-    # 0. wiring check on CPU with the offline fake model (no GPU, ~1 min)
+    # 0. wiring check on CPU with the offline fake model (no GPU)
     modal run run_modal_ace.py::ace_check
-    # 1. small real run on one GPU (Qwen3.5-4B-AWQ, variant B, ~1 h)
+    # 1. small real run on one GPU (Qwen3.5-4B-AWQ, variant B)
     modal run run_modal_ace.py::ace_smoke
     # 2. full runs, one container per seed, survive a closed laptop
     modal run --detach run_modal_ace.py::ace_train --run-id evoace_v1 --seeds 42,43,44
