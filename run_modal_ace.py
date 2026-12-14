@@ -38,12 +38,27 @@ from pathlib import Path
 
 import modal
 
+if modal.is_local():
+    # Only on your machine: read .env before the knobs below.
+    import sys as _sys
+
+    for _stream in (_sys.stdout, _sys.stderr):  # Vietnamese reports on a cp1252 Windows console
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from src.ace.dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+
 APP_NAME = "evoace-student"
 RUNS_VOLUME = "evoagent-runs"
 REMOTE_ROOT = "/runs/evoace"
 LOCAL_ROOT = Path("runs") / "evoace"
 GPU = os.environ.get("EVOACE_GPU", "A10G")
 API_KEY_VARS = ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
+API_SECRET_NAME = os.environ.get("EVOACE_API_SECRET", "")  # also baked into the image env below
 
 app = modal.App(APP_NAME)
 
@@ -58,7 +73,8 @@ image = (
         "python3 -c \"import pathlib; p = pathlib.Path('/usr/local/lib/python3.12/dist-packages/torchao/quantization/quant_api.py'); content = p.read_text(encoding='utf-8'); content = content.replace('\\\\.', '\\\\\\\\.'); p.write_text(content, encoding='utf-8')\"",
     )
     # Model weights and the multilingual embedder are cached on a volume, not re-downloaded per container.
-    .env({"HF_HOME": "/hf-cache", "TOKENIZERS_PARALLELISM": "false", "PYTHONIOENCODING": "utf-8"})
+    .env({"HF_HOME": "/hf-cache", "TOKENIZERS_PARALLELISM": "false", "PYTHONIOENCODING": "utf-8",
+          "EVOACE_API_SECRET": API_SECRET_NAME})
     .add_local_dir(
         ".",
         remote_path="/evoagent",
@@ -70,26 +86,15 @@ image = (
 runs = modal.Volume.from_name(RUNS_VOLUME, create_if_missing=True)
 hf_cache = modal.Volume.from_name("evoace-hf-cache", create_if_missing=True)
 
-secrets = [modal.Secret.from_name("huggingface")]
-if modal.is_local():
-    # Only on your machine: the container gets the keys from the secret, not from a file.
-    import sys as _sys
-
-    for _stream in (_sys.stdout, _sys.stderr):  # Vietnamese reports on a cp1252 Windows console
-        try:
-            _stream.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
-
-    _sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from src.ace.dotenv import load_dotenv
-
-    load_dotenv(Path(__file__).resolve().parent / ".env")
-    _keys = {k: os.environ[k] for k in API_KEY_VARS if os.environ.get(k)}
-    if _keys:
-        secrets.append(modal.Secret.from_dict(_keys))
-    if os.environ.get("EVOACE_API_SECRET"):
-        secrets.append(modal.Secret.from_name(os.environ["EVOACE_API_SECRET"]))
+# Modal imports this file again inside the container and requires the SAME list of
+# dependencies there. So the number of secrets must never depend on where it runs:
+# the key secret is always attached, and is simply empty on the remote side.
+secrets = [
+    modal.Secret.from_name("huggingface"),
+    modal.Secret.from_dict({k: os.environ[k] for k in API_KEY_VARS if os.environ.get(k)} if modal.is_local() else {}),
+]
+if API_SECRET_NAME:
+    secrets.append(modal.Secret.from_name(API_SECRET_NAME))
 
 VOLUMES = {"/runs": runs, "/hf-cache": hf_cache}
 
