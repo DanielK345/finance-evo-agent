@@ -108,6 +108,7 @@ def test_full_loop_resume_and_eval(tmp_path):
     s = train_run(cfg, str(tmp_path / "run"))
     assert s["questions"] == 32 and s["counts"]["rules_proposed"] > 0 and s["counts"].get("rules_accepted", 0) > 0
     assert s["dev_best"]["ea"] >= s["dev_empty"]["ea"]           # never worse than the empty playbook
+    assert s["dev_outside_gate"]["selected"]["n"] == len(load_split("dev")) - cfg.train.gate_size
     assert (tmp_path / "run" / "report.md").exists() and (tmp_path / "run" / "best_playbook.json").exists()
     again = train_run(cfg, str(tmp_path / "run"))                 # resumes: no new questions
     assert again["counts"]["questions"] == 32

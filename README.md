@@ -23,7 +23,8 @@ flowchart LR
 - **Verify**: luật chỉ được giữ khi câu sai thành đúng cả EA lẫn PA, và không câu láng giềng nào đang đúng bị
   hỏng. Luật chép số liệu của câu nguồn hoặc trùng luật cũ bị loại trước khi sinh lại.
 - **Dev gate**: giữ bản playbook tốt nhất có EA cao hơn playbook rỗng và PA không thấp hơn quá 0,5 điểm.
-  Cuối run đánh giá trên toàn bộ dev (McNemar); nếu không hơn thì trả về playbook rỗng.
+  Cuối run đánh giá trên toàn bộ dev (McNemar); nếu không hơn thì trả về playbook rỗng. Vì gate chọn trên
+  200 câu dev, report có thêm dòng tính riêng trên các câu dev ngoài gate (test không có đáp án).
 
 ## Cài đặt
 
