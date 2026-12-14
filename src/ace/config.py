@@ -32,7 +32,14 @@ class ModelCfg:
 
 @dataclass
 class GenerationCfg:
-    max_new_tokens: int = 256     # direct PROGRAM: output; CoT scaffolds use model.max_new_tokens_cot
+    # none: one PROGRAM: line | brief: thinking off, short analysis, then a ```plaintext program/answer
+    # block | think: the model's thinking mode, then the same block (ViNumQA's setting).
+    reasoning: str = "none"
+    max_new_tokens: int = 256     # reasoning "none"; CoT scaffolds and "think" use model.max_new_tokens_cot
+    max_new_tokens_brief: int = 1024
+    # 0 = greedy. Qwen advises against greedy decoding in thinking mode (it can loop until the
+    # token cap); ViNumQA used 0.1 there. Applies to every generator call of the run.
+    temperature: float = 0.0
     repetition_penalty: float = 1.0
     train_fewshot: bool = True    # training-only examples for multi-step questions
     train_fewshot_min_steps: int = 3
@@ -256,6 +263,8 @@ def load_config(path: Optional[str | Path] = None, overrides: Optional[dict] = N
         _merge(cfg, overrides)
     if cfg.run.variant not in ("A", "B", "control"):
         raise ValueError(f"run.variant must be A, B or control, not {cfg.run.variant!r}")
+    if cfg.generation.reasoning not in ("none", "brief", "think"):
+        raise ValueError(f"generation.reasoning must be none, brief or think, not {cfg.generation.reasoning!r}")
     return cfg
 
 

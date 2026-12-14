@@ -36,7 +36,7 @@ from src.evaluator.metrics import (
     pa_match,
     plan_family,
 )
-from src.executor.prompts import build_messages
+from src.executor.prompts import REASONING_MODES, build_messages
 from src.strategy.models import CoTFormat, Strategy
 
 from .playbook import Bullet, Playbook
@@ -104,6 +104,7 @@ class Prediction:
     input_tokens: int = 0
     output_tokens: int = 0
     cached: bool = False
+    truncated: bool = False       # output reached the token cap
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -189,32 +190,55 @@ class Runner:
         max_new_tokens_cot: int = 4096,
         repetition_penalty: float = 1.0,
         ea_tolerance: float = 1e-4,
+        reasoning: str = "none",
+        max_new_tokens_brief: int = 1024,
+        temperature: Optional[float] = None,
     ):
+        if reasoning not in REASONING_MODES:
+            raise ValueError(f"reasoning must be one of {REASONING_MODES}, not {reasoning!r}")
         self.model = model
         self.scaffold = scaffold
         self.retriever = retriever
         self.cache = cache
         self.max_new_tokens = max_new_tokens
         self.max_new_tokens_cot = max_new_tokens_cot
+        self.max_new_tokens_brief = max_new_tokens_brief
         self.repetition_penalty = repetition_penalty
         self.ea_tolerance = ea_tolerance
+        self.reasoning = reasoning
+        self.temperature = temperature
         self.generated_tokens_in = 0
         self.generated_tokens_out = 0
         self.generation_calls = 0
         self.generation_seconds = 0.0
 
     @property
+    def mode(self) -> str:
+        """cot_json (a CoT scaffold's own JSON format) or the configured reasoning: none | brief | think."""
+        return "cot_json" if self.scaffold.cot_format != CoTFormat.NONE else self.reasoning
+
+    @property
     def cot(self) -> bool:
-        return self.scaffold.cot_format != CoTFormat.NONE
+        """Thinking mode on (the chat template opens <think>)."""
+        return self.mode in ("cot_json", "think")
+
+    @property
+    def token_cap(self) -> int:
+        if self.cot:
+            return self.max_new_tokens_cot
+        return self.max_new_tokens_brief if self.mode == "brief" else self.max_new_tokens
 
     def _settings(self) -> dict:
-        return {
+        s = {
             "model": getattr(self.model, "model_name_or_path", "unknown"),
-            "max_new_tokens": self.max_new_tokens_cot if self.cot else self.max_new_tokens,
+            "max_new_tokens": self.token_cap,
             "repetition_penalty": self.repetition_penalty,
-            "temperature": getattr(self.model, "temperature", 0.0),
+            "temperature": self.temperature if self.temperature is not None else getattr(self.model, "temperature", 0.0),
             "cot": self.cot,
         }
+        if self.mode in ("brief", "think"):
+            s["reasoning"] = self.mode  # the old key set is kept for "none", so existing caches still hit
+        return s
 
     # -- request builders ------------------------------------------------
     def request_for(
@@ -252,6 +276,7 @@ class Runner:
             req.item.question,
             bullets=req.bullets or None,
             train_examples=req.train_examples or None,
+            reasoning=self.reasoning,
         )
         return self.model.format_prompt(messages=messages, enable_thinking=self.cot)
 
@@ -276,11 +301,13 @@ class Runner:
                 miss_idx.append(i)
         if miss_idx:
             t0 = time.time()
+            kwargs = {"temperature": self.temperature} if self.temperature is not None else {}
             gens = self.model.generate_batch(
                 [prompts[i] for i in miss_idx],
                 cot_format=self.cot,
                 max_new_tokens=settings["max_new_tokens"],
                 repetition_penalty=self.repetition_penalty,
+                **kwargs,
             )
             self.generation_seconds += time.time() - t0
             self.generation_calls += 1
@@ -300,7 +327,11 @@ class Runner:
 
     def _score(self, req: Request, out: dict) -> Prediction:
         raw = out.get("raw", "")
-        program = extract_program(raw)
+        truncated = out.get("out", 0) >= self.token_cap
+        if self.mode == "think" and truncated and "</think>" not in raw:
+            program = None  # cut off while thinking: any formula in the text is a draft, not an answer
+        else:
+            program = extract_program(raw)
         value = execute_program(program, req.item.table) if program else None
         ea = ea_match(value, req.item.gold_val, self.ea_tolerance) if req.item.gold_val is not None else False
         pa = pa_match(program, req.item.gold_program) if req.item.gold_program else False
@@ -316,6 +347,7 @@ class Runner:
             input_tokens=out.get("in", 0),
             output_tokens=out.get("out", 0),
             cached=bool(out.get("cached")),
+            truncated=truncated,
         )
 
     # -- convenience -----------------------------------------------------------
@@ -350,6 +382,8 @@ def summarize(preds: list[Prediction], items: Optional[list[Item]] = None) -> di
         "pa": sum(p.pa for p in preds) / n,
         "outcomes": {},
         "no_program": sum(1 for p in preds if not p.program),
+        "exec_fail": sum(1 for p in preds if p.program and p.value is None),
+        "truncated": sum(1 for p in preds if p.truncated),
         "avg_output_tokens": sum(p.output_tokens for p in preds) / n,
     }
     for p in preds:

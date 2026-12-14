@@ -94,6 +94,40 @@ def output_rule(cot_format, allow_invalid: bool = True) -> str:
     )
 
 
+REASONING_MODES = ("none", "brief", "think")
+
+# The answer block every reasoning mode ends with (ViNumQA's format; extract_program reads it).
+ANSWER_BLOCK = "```plaintext\nprogram: <chương trình DSL>\nanswer: <kết quả>\n```"
+
+
+def reasoning_rule(reasoning: str) -> str:
+    """
+    Output instruction of the EvoACE layout for one reasoning mode.
+
+    none   one PROGRAM: line, no reasoning (cheapest; the smoke runs used it).
+    brief  thinking off; a short analysis in Vietnamese, then the answer block.
+           The ACE-FinQA thesis generator works like this (50-700 tokens).
+    think  the model's thinking mode is on (the chat template opens <think>);
+           after it, the answer block. ViNumQA's measured setting.
+    """
+    if reasoning == "none":
+        return output_rule("none", allow_invalid=False)
+    if reasoning == "brief":
+        return (
+            "Phân tích ngắn gọn bằng tiếng Việt (vài dòng): chỉ ra các số liệu cần dùng (năm, đơn vị, hàng) "
+            "và phép toán phù hợp với câu hỏi. Sau đó viết câu trả lời cuối cùng trong đúng một khối:\n"
+            f"{ANSWER_BLOCK}\n"
+            "Luôn viết chương trình hợp lý nhất, kể cả khi không chắc chắn. Dừng ngay sau khối này."
+        )
+    if reasoning == "think":
+        return (
+            "Phân tích bằng tiếng Việt, rồi viết câu trả lời cuối cùng trong đúng một khối:\n"
+            f"{ANSWER_BLOCK}\n"
+            "Luôn viết chương trình hợp lý nhất, kể cả khi không chắc chắn. Dừng trả lời sau khối này."
+        )
+    raise ValueError(f"reasoning must be one of {REASONING_MODES}, not {reasoning!r}")
+
+
 def build_prompt(strategy: "Strategy", passage: str, question: str) -> str:
     """Construct the user-facing prompt for one example."""
     few_shot_block = build_few_shot_block(strategy.few_shot_examples)
@@ -149,6 +183,7 @@ def build_messages(
     question: str,
     bullets: "list[str] | None" = None,
     train_examples: "list[tuple[str, str]] | None" = None,
+    reasoning: str = "none",
 ) -> list[dict]:
     """
     Chat messages for one question in the EvoACE layout.
@@ -156,6 +191,8 @@ def build_messages(
     bullets: rendered playbook bullets, e.g. "[pg-00001] Khi ..., dùng ...".
     train_examples: (question, gold_program) pairs; training-only few-shot for
         multi-step questions. Never pass these for dev or test.
+    reasoning: none | brief | think (see reasoning_rule). A scaffold whose
+        cot_format is not "none" keeps its own CoT JSON output rule.
     """
     messages = [{"role": "system", "content": build_system_message(strategy)}]
     if bullets:
@@ -170,13 +207,18 @@ def build_messages(
             lines.append(f"- Câu hỏi: {q}\n  Chương trình: {prog}")
         parts.append("\n".join(lines))
     parts.append(f"Bối cảnh:\n{passage}\n\nCâu hỏi: {question}")
-    parts.append(output_rule(strategy.cot_format, allow_invalid=False))
+    if strategy.cot_format != "none":
+        parts.append(output_rule(strategy.cot_format, allow_invalid=False))
+    else:
+        parts.append(reasoning_rule(reasoning))
     messages.append({"role": "user", "content": "\n\n".join(parts)})
     return messages
 
 
 __all__ = [
+    "ANSWER_BLOCK",
     "PROMOTED_HEADER",
+    "REASONING_MODES",
     "RECALL_ANSWER",
     "RECALL_QUESTION",
     "_DSL_BLOCK",
@@ -186,4 +228,5 @@ __all__ = [
     "build_prompt",
     "build_system_message",
     "output_rule",
+    "reasoning_rule",
 ]

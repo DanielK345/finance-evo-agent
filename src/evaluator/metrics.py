@@ -356,6 +356,10 @@ def extract_program(text: Optional[str]) -> Optional[str]:
         return found
 
     visible = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    if "</think>" in visible:
+        # The chat template opened <think> itself, so only the closing tag is in the output:
+        # the answer is what follows it, never a formula written while thinking.
+        visible = visible.rsplit("</think>", 1)[1]
     if "<think>" in visible and "</think>" not in visible:
         # Unclosed think block (truncated): only look after it if anything follows.
         visible = visible.split("<think>", 1)[0]

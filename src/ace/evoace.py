@@ -143,6 +143,15 @@ def build_model(cfg: EvoACEConfig, items: list[Item]):
     return model
 
 
+def make_runner(cfg: EvoACEConfig, model, scaffold: Strategy, retriever: BulletRetriever,
+                cache: Optional[GenCache]) -> Runner:
+    """The one place a generator Runner is built (training, control, dev/test evaluation)."""
+    g = cfg.generation
+    return Runner(model, scaffold, retriever, cache=cache, max_new_tokens=g.max_new_tokens,
+                  max_new_tokens_cot=cfg.model.max_new_tokens_cot, repetition_penalty=g.repetition_penalty,
+                  reasoning=g.reasoning, max_new_tokens_brief=g.max_new_tokens_brief, temperature=g.temperature)
+
+
 def apply_retrieval_cfg(scaffold: Strategy, cfg: EvoACEConfig) -> Strategy:
     r = cfg.retrieval
     scaffold.retrieval_config = RetrievalConfig(
@@ -208,6 +217,7 @@ def _per_question(items: list[Item], preds: list[Prediction]) -> list[dict]:
             "bullet_ids": p.bullet_ids,
             "raw_output": p.raw,
             "output_tokens": p.output_tokens,
+            "truncated": p.truncated,
         })
     return out
 
@@ -235,6 +245,8 @@ def _save_eval(path: Path, split: str, scaffold: Strategy, items: list[Item], pr
         "count_by_type": s.get("count_by_family", {}),
         "ea_by_steps": s.get("ea_by_steps", {}),
         "no_program": s["no_program"],
+        "exec_fail": s.get("exec_fail"),
+        "truncated": s.get("truncated"),
         "avg_output_tokens": s.get("avg_output_tokens"),
         **(extra or {}),
         "per_question": _per_question(items, preds),
@@ -325,9 +337,7 @@ class EvoACE:
         self.manifest = manifest
 
     def _runner(self, scaffold: Strategy) -> Runner:
-        g = self.cfg.generation
-        return Runner(self.model, scaffold, self.retriever, cache=self.cache, max_new_tokens=g.max_new_tokens,
-                      max_new_tokens_cot=self.cfg.model.max_new_tokens_cot, repetition_penalty=g.repetition_penalty)
+        return make_runner(self.cfg, self.model, scaffold, self.retriever, self.cache)
 
     def _reflector(self, log_path: Path) -> InnerReflector:
         return InnerReflector(self.cfg.reflector, model=self.model, log_path=log_path)
@@ -347,10 +357,11 @@ class EvoACE:
     def smoke_ok(self, scaffold: Strategy) -> tuple[bool, str]:
         """Up to 5 train questions, empty playbook: a program must be extractable and output must stay below 90% of the cap."""
         items = self.holdout[:5]
-        preds = self._runner(scaffold).evaluate(items, None)
+        runner = self._runner(scaffold)
+        preds = runner.evaluate(items, None)
         if not any(p.program for p in preds):
             return False, "no program extracted"
-        cap = self.cfg.model.max_new_tokens_cot if scaffold.cot_format != CoTFormat.NONE else self.cfg.generation.max_new_tokens
+        cap = runner.token_cap
         avg = sum(p.output_tokens for p in preds) / max(1, len(preds))
         if avg >= 0.9 * cap:
             return False, f"average output {avg:.0f} tokens is close to the cap {cap}"
@@ -811,10 +822,9 @@ def evaluate_checkpoint(run_dir: str, checkpoint: str = "best", split: str = "de
     train, dev, test = load_items(cfg, clusters)
     if model is None:
         model = build_model(cfg, train + dev)
-    runner = Runner(model, scaffold, BulletRetriever(make_embedder(cfg.retrieval.embedder, cfg.retrieval.embedder_device)),
-                    cache=GenCache(run / "gen_cache.jsonl") if cfg.cache.enabled else None,
-                    max_new_tokens=cfg.generation.max_new_tokens, max_new_tokens_cot=cfg.model.max_new_tokens_cot,
-                    repetition_penalty=cfg.generation.repetition_penalty)
+    runner = make_runner(cfg, model, scaffold,
+                         BulletRetriever(make_embedder(cfg.retrieval.embedder, cfg.retrieval.embedder_device)),
+                         GenCache(run / "gen_cache.jsonl") if cfg.cache.enabled else None)
     tag = checkpoint.replace("/", "_")
     if split == "dev":
         items = dev[:limit] if limit else dev

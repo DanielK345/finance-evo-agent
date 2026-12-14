@@ -115,6 +115,7 @@ class QwenInference:
         cot_format: bool = False,
         max_new_tokens: Optional[int] = None,
         repetition_penalty: Optional[float] = None,
+        temperature: Optional[float] = None,
     ) -> list[GenerationResult]:
         """
         Run generation for a list of already-formatted prompt strings.
@@ -122,16 +123,20 @@ class QwenInference:
         SGLang handles batching and scheduling internally — pass all prompts
         at once for maximum throughput.
 
-        max_new_tokens / repetition_penalty override the instance settings for
-        this call only (the EvoACE inner loop uses direct output with a small
-        cap while the outer scaffold may use CoT).
+        max_new_tokens / repetition_penalty / temperature override the instance
+        settings for this call only (the EvoACE inner loop uses direct output with
+        a small cap while the outer scaffold may use CoT). An explicit temperature
+        > 0 samples with top_p 0.95, top_k 20 and no presence penalty.
         """
         if self._llm is None:
             raise RuntimeError("Call load() before generate_batch().")
 
         # Choose deterministic, lower-cost decoding settings for direct (non-CoT)
         # generation to improve extraction reliability and reduce truncation.
-        if self.temperature > 0.0:
+        if temperature is not None:
+            temp = float(temperature)
+            t_p, t_k, m_p, p_p = (0.95, 20, 0.0, 0.0) if temp > 0.0 else (1.0, -1, 0.0, 0.0)
+        elif self.temperature > 0.0:
             if cot_format:
                 # Thinking mode for precise coding tasks (e.g. CoT Program Generation)
                 temp = 0.6 if self.temperature == 1.0 or self.temperature == 0.7 else self.temperature

@@ -84,7 +84,7 @@ class FakeModel:
             ]
         return json.dumps({"messages": messages, "thinking": bool(enable_thinking)}, ensure_ascii=False)
 
-    def generate_batch(self, prompts, cot_format=False, max_new_tokens=None, repetition_penalty=None):
+    def generate_batch(self, prompts, cot_format=False, max_new_tokens=None, repetition_penalty=None, temperature=None):
         self.calls["generate_batch"] += 1
         out = []
         for p in prompts:
@@ -145,6 +145,9 @@ class FakeModel:
                     helped = True
         p = self.base_skill + (self.bullet_boost if helped else 0.0)
         program = gold if _u(question) < p else corrupt(gold)
+        if "```plaintext" in user:  # reasoning brief / think: analysis, then ViNumQA's answer block
+            head = "<think>Xác định số liệu.</think>\n" if thinking else ""
+            return f"{head}Phân tích: lấy số liệu từ bảng rồi tính.\n```plaintext\nprogram: {program}\nanswer: 0\n```"
         if cot_format or thinking:
             payload = {"Reasoning": "Trích xuất số liệu rồi tính.", "Program syntax": program, "Numerical result": "0"}
             return "<think>Xác định số liệu.</think>\n" + json.dumps(payload, ensure_ascii=False)
