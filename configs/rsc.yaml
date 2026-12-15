@@ -1,0 +1,16 @@
+# Retrieve-Solve-Check, the final setup (decided on ViNumQA dev): Qwen3-4B-Instruct-2507, the full
+# 2_brief prompt, 3 kNN train examples, one repair, adaptive vote (one sampled answer; three more only
+# when it disagrees with greedy). No playbook, no case memory, no fine-tuning.
+#
+# ViNumQA dev EA 77.74 / PA 69.52 with 2.48 calls and 9.7k input tokens per question
+# (SC5: 77.91 / 69.52, 5.07 calls, 19.7k).
+# Measured and not kept: ace_vi_short (EA -3.25, p=0.018); case memory (not significant).
+model:
+  name: Qwen/Qwen3-4B-Instruct-2507
+generator:
+  prompt: ace_vi
+  reasoning: brief
+  examples: 3
+  repair: true
+  samples: 5
+  early_stop: 1
