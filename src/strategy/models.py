@@ -41,6 +41,34 @@ class RetrievalConfig:
 
 
 @dataclass
+class SolverConfig:
+    """
+    How the executor answers one question.
+
+    kind: "direct" is EvoAgent's original single generation from prompt_template;
+        "rsc" is Retrieve-Solve-Check (src/executor/rsc.py): a fixed measured prompt,
+        where prompt_template only adds an instruction to it.
+    repair: rewrite once a program that does not run.
+    samples: 1 = greedy only; n = greedy plus n-1 sampled answers, majority vote.
+    early_stop: draw this many samples first and the rest only on disagreement (0 = all at once).
+    """
+
+    kind: str = "direct"
+    repair: bool = True
+    samples: int = 1
+    early_stop: int = 1
+    sample_temperature: float = 0.7
+    max_new_tokens: int = 1024
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "SolverConfig":
+        return cls(**d)
+
+
+@dataclass
 class StrategyMetadata:
     """
     Runtime metadata for a strategy: performance scores, lineage, and cost.
@@ -111,6 +139,7 @@ class Strategy:
     few_shot_examples: list[FewShotExample]
     retrieval_config: RetrievalConfig
     metadata: StrategyMetadata
+    solver: SolverConfig = field(default_factory=SolverConfig)
 
     def __post_init__(self) -> None:
         """Automatically escape any invalid formatting curly braces."""
@@ -160,6 +189,7 @@ class Strategy:
             "few_shot_examples": [ex.to_dict() for ex in self.few_shot_examples],
             "retrieval_config": self.retrieval_config.to_dict(),
             "metadata": self.metadata.to_dict(),
+            "solver": self.solver.to_dict(),
         }
 
     @classmethod
@@ -172,6 +202,7 @@ class Strategy:
             few_shot_examples=[FewShotExample.from_dict(ex) for ex in d["few_shot_examples"]],
             retrieval_config=RetrievalConfig.from_dict(d["retrieval_config"]),
             metadata=StrategyMetadata.from_dict(d["metadata"]),
+            solver=SolverConfig.from_dict(d.get("solver", {})),
         )
 
     def to_json(self) -> str:

@@ -15,6 +15,7 @@ from src.strategy.models import (
     CoTFormat,
     FewShotExample,
     RetrievalConfig,
+    SolverConfig,
     Strategy,
     StrategyMetadata,
 )
@@ -130,11 +131,12 @@ def propose_self(
             prompt_template=parent_strategy.prompt_template if parent_strategy else "Conservative fallback template",
             cot_format=parent_strategy.cot_format if parent_strategy else CoTFormat.NONE,
             few_shot_examples=parent_strategy.few_shot_examples if parent_strategy else [],
-            retrieval_config=RetrievalConfig(enabled=False),
+            retrieval_config=parent_strategy.retrieval_config if parent_strategy else RetrievalConfig(enabled=False),
             metadata=StrategyMetadata(
                 iteration=len(history.strategies),
                 parent_id=parent_strategy.id if parent_strategy else None
-            )
+            ),
+            solver=parent_strategy.solver if parent_strategy else SolverConfig(),
         )
         return new_strategy, 0
     
@@ -207,17 +209,24 @@ def propose_self(
     # If no dynamic example was added and we have space, add another anchor for stability.
 
     # Step 8: Build new Strategy from parsed schema
-    prompt_template = _normalize_program_instruction(parsed_schema.instruction_phrasing, cot_format)
+    solver = parent_strategy.solver if parent_strategy else SolverConfig()
+    if solver.kind == "rsc":
+        # The solver owns the output format and the examples: only the instruction itself evolves.
+        prompt_template = parsed_schema.instruction_phrasing.strip()
+        new_few_shot_examples = []
+    else:
+        prompt_template = _normalize_program_instruction(parsed_schema.instruction_phrasing, cot_format)
     new_strategy = Strategy(
         id=str(uuid.uuid4()),
         prompt_template=prompt_template,
         cot_format=cot_format,
         few_shot_examples=new_few_shot_examples,
-        retrieval_config=RetrievalConfig(enabled=False),
+        retrieval_config=parent_strategy.retrieval_config if parent_strategy else RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(
             iteration=len(history.strategies),
             parent_id=parent_strategy.id if parent_strategy else None
-        )
+        ),
+        solver=solver,
     )
     
     return new_strategy, total_meta_tokens

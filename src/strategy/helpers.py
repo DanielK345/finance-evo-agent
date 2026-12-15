@@ -7,6 +7,7 @@ from .models import (
     CoTFormat,
     FewShotExample,
     RetrievalConfig,
+    SolverConfig,
     Strategy,
     StrategyMetadata,
 )
@@ -56,4 +57,20 @@ def make_seed_strategy() -> Strategy:
         few_shot_examples=[ex1, ex2, ex3, ex4, ex5],
         retrieval_config=RetrievalConfig(enabled=False),
         metadata=StrategyMetadata(iteration=0),
+    )
+
+
+def make_rsc_strategy(samples: int = 1) -> Strategy:
+    """
+    Iteration-0 strategy of the Retrieve-Solve-Check solver. samples=1 (greedy and repair) keeps the
+    evolution loop cheap; samples=5 turns on the adaptive vote for the final predictions.
+    """
+    return Strategy(
+        id=str(uuid.uuid4()),
+        prompt_template="",                       # nothing added to the measured prompt yet
+        cot_format=CoTFormat.NONE,
+        few_shot_examples=[],                     # the retrieved train questions take their place
+        retrieval_config=RetrievalConfig(enabled=True, top_k=3),
+        metadata=StrategyMetadata(iteration=0),
+        solver=SolverConfig(kind="rsc", samples=samples),
     )

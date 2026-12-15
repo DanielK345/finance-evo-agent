@@ -10,7 +10,7 @@ from typing import Optional
 from datasets import Dataset
 from tqdm import tqdm
 
-from src.model.main import QwenInference
+from src.model.main import GenerationResult, QwenInference
 from src.model.helpers import extract_answer
 from src.proposer.helpers import is_valid_dsl_program
 from src.strategy.models import CoTFormat, Strategy
@@ -18,6 +18,7 @@ from src.strategy.models import CoTFormat, Strategy
 from .models import EvalResult, QuestionResult
 from .helpers import PredictionCache, _parse_row, normalize_program
 from .prompts import _SYSTEM_MESSAGE, build_prompt
+from .rsc import solve
 
 logger = logging.getLogger(__name__)
 
@@ -52,12 +53,18 @@ def evaluate(
     eval_items: list[tuple[str, str, str, str, str, list[list[str]], str]] = []
     prompts: list[str] = []
     enable_thinking = strategy.cot_format != CoTFormat.NONE
+    use_rsc = strategy.solver.kind == "rsc"
+    rows: list[dict] = []
 
     # Parse rows and build prompts (we keep eval_items in order so results
     # can be rehydrated from cache in the original order).
     for idx, row in enumerate(tqdm(dataset, desc=f"Building {split} prompts")):
         question_id = str(row.get("id", idx))
         for passage, question, gold, q_type, table, exe_ans in _parse_row(row, idx):
+            eval_items.append((question_id, passage, question, gold, q_type, table, exe_ans))
+            if use_rsc:
+                rows.append({"id": question_id, "context": passage, "question": question, "table": table})
+                continue
             user_message = build_prompt(strategy, passage, question)
             prompt = model.format_prompt(
                 system_message=_SYSTEM_MESSAGE,
@@ -65,10 +72,13 @@ def evaluate(
                 enable_thinking=enable_thinking,
             )
             prompts.append(prompt)
-            eval_items.append((question_id, passage, question, gold, q_type, table, exe_ans))
 
     # Run batched inference for all prompts (we will merge with cache entries below).
-    generations = model.generate_batch(prompts, cot_format=enable_thinking) if prompts else []
+    if use_rsc:
+        generations = [GenerationResult(s.raw_output, s.program, s.input_tokens, s.output_tokens)
+                       for s in solve(strategy, rows, model)]
+    else:
+        generations = model.generate_batch(prompts, cot_format=enable_thinking) if prompts else []
 
     per_question: list[QuestionResult] = []
     total_correct = 0
@@ -123,7 +133,7 @@ def evaluate(
 
         # Only invalid programs need the (LLM-backed) repair pass; valid ones
         # would be returned unchanged anyway.
-        if predicted and not is_valid_dsl_program(predicted):
+        if predicted and not use_rsc and not is_valid_dsl_program(predicted):     # rsc has its own repair turn
             predicted = model.repair_program(predicted)
 
         total_input_tokens += generation.input_tokens

@@ -49,6 +49,9 @@ def run_smoke_test(
             model.max_new_tokens = 4096
         else:
             model.max_new_tokens = 256
+        # The most one question may spend: rsc writes an analysis and can draw several answers.
+        limit = (strategy.solver.max_new_tokens * max(1, strategy.solver.samples)
+                 if strategy.solver.kind == "rsc" else model.max_new_tokens)
 
         eval_result = evaluate(strategy, "smoke", smoke_dataset, model)
 
@@ -59,11 +62,11 @@ def run_smoke_test(
 
         # 5. Check for token truncation.
         avg_output = eval_result.total_output_tokens / len(eval_result.per_question)
-        if avg_output >= model.max_new_tokens * 0.9:
+        if avg_output >= limit * 0.9:
             logger.warning(
                 "Smoke test failed: average output tokens (%.1f) too close to limit (%d).",
                 avg_output,
-                model.max_new_tokens,
+                limit,
             )
             return False
 
@@ -92,6 +95,7 @@ def run_evoagent(
     afo_prob_latest: float = 0.3,
     progressive_reflections: bool = True,
     use_curriculum: bool = True,
+    seed_strategy: Optional[Strategy] = None,
 ) -> StrategyHistory:
     """
     Run the EvoAgent loop for up to T iterations.
@@ -139,7 +143,7 @@ def run_evoagent(
         
         # 1. Propose strategy
         if iteration == 0:
-            strategy = make_seed_strategy()
+            strategy = seed_strategy or make_seed_strategy()
             logger.info("Iteration 0: Using seed strategy.")
         else:
             parent = select_parent_strategy(

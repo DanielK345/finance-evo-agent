@@ -8,6 +8,7 @@ from .models import (
     FewShotExample,
     Reflection,
     RetrievalConfig,
+    SolverConfig,
     Strategy,
     StrategyMetadata,
 )
@@ -17,6 +18,7 @@ __all__ = [
     "FewShotExample",
     "Reflection",
     "RetrievalConfig",
+    "SolverConfig",
     "Strategy",
     "StrategyMetadata",
     "StrategyHistory",

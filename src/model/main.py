@@ -277,6 +277,40 @@ class QwenInference:
                 add_generation_prompt=True,
             )
 
+    # ------------------------------------------------------------------
+    # Retrieve-Solve-Check (src/executor/rsc.py): multi-turn chat, explicit temperature
+    # ------------------------------------------------------------------
+
+    def format_chat(self, messages: list[dict]) -> str:
+        if self._tokenizer is None:
+            raise RuntimeError("Call load() before format_chat().")
+        return self._tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
+
+    def generate_texts(self, prompts: list[str], max_new_tokens: int, temperature: float) -> list[tuple[str, int, int]]:
+        """(text, input tokens, output tokens) per prompt, with the decoding settings RSC was measured with."""
+        if self._llm is None:
+            raise RuntimeError("Call load() before generate_texts().")
+        sampling_params = {
+            "max_new_tokens": max_new_tokens,
+            "temperature": temperature,
+            "top_p": 1.0 if temperature == 0 else 0.95,
+            "top_k": -1 if temperature == 0 else 20,
+            "min_p": 0.0,
+            "presence_penalty": 0.0,
+            "stop": ["<|im_end|>", "<|im_start|>", "<|endoftext|>"],
+        }
+        limit = self.max_model_len - max_new_tokens
+        clipped = []
+        for p in prompts:
+            ids = self._tokenizer.encode(p, add_special_tokens=False)
+            clipped.append(self._tokenizer.decode(ids[:limit]) if len(ids) > limit else p)
+        return [
+            (o["text"].strip(), o["meta_info"]["prompt_tokens"], o["meta_info"]["completion_tokens"])
+            for o in self._llm.generate(clipped, sampling_params)
+        ]
+
     def generate_text(
         self,
         prompt: str,

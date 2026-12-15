@@ -15,11 +15,13 @@ image = (
     .add_local_dir(
         ".",
         remote_path="/evoagent",
-        ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders", "linux_venv*"]
+        ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders", "linux_venv*",
+                ".env", ".env.*", "finqa", "kaggle"]        # secrets and local data stay out of the image
     )
 )
 
 volume = modal.Volume.from_name("evoagent-runs", create_if_missing=True)
+hf_cache = modal.Volume.from_name("evoace-hf-cache", create_if_missing=True)
 
 @app.function(
     image=image,
@@ -452,4 +454,48 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
 
     # Cleanup temp directory
     shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+@app.function(
+    image=image,
+    gpu="A10G",
+    cpu=4,
+    memory=32768,
+    timeout=3600,
+    secrets=[modal.Secret.from_name("huggingface")],
+    volumes={"/runs": volume, "/hf-cache": hf_cache},
+)
+def run_bench(run_id: str, model_name: str, limit: int = 0) -> str:
+    """EvoAgent seed strategy vs Retrieve-Solve-Check on dev (src/bench.py)."""
+    import os
+    import sys
+
+    os.environ["HF_HOME"] = "/hf-cache"
+    os.chdir("/evoagent")
+    sys.path.insert(0, "/evoagent")
+    from src.bench import run_bench as bench_dev
+    from src.model.main import QwenInference
+
+    model = QwenInference(model_name_or_path=model_name, max_new_tokens=4096, temperature=0.0,
+                          gpu_memory_utilization=0.7, max_model_len=16384)
+    model.load()
+    try:
+        return bench_dev(f"/runs/evoagent_rsc/{run_id}", model, limit, commit=volume.commit)
+    finally:
+        volume.commit()
+        try:
+            hf_cache.commit()
+        except Exception as exc:
+            print(f"hf-cache commit skipped: {exc}")
+
+
+@app.local_entrypoint()
+def bench(run_id: str = "bench_v1", model: str = "Qwen/Qwen3-4B-Instruct-2507", limit: int = 0):
+    from pathlib import Path
+
+    report = run_bench.remote(run_id, model, limit)
+    path = Path("runs", "evoagent_rsc", run_id, "report.md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(report, encoding="utf-8")
+    print(f"Saved {path}")
 
