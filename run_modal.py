@@ -465,7 +465,7 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
     secrets=[modal.Secret.from_name("huggingface")],
     volumes={"/runs": volume, "/hf-cache": hf_cache},
 )
-def run_bench(run_id: str, model_name: str, limit: int = 0) -> str:
+def run_bench(run_id: str, model_name: str, limit: int = 0, arms: str = "") -> str:
     """EvoAgent seed strategy vs Retrieve-Solve-Check on dev (src/bench.py)."""
     import os
     import sys
@@ -473,14 +473,15 @@ def run_bench(run_id: str, model_name: str, limit: int = 0) -> str:
     os.environ["HF_HOME"] = "/hf-cache"
     os.chdir("/evoagent")
     sys.path.insert(0, "/evoagent")
-    from src.bench import run_bench as bench_dev
+    from src.bench import ARMS, run_bench as bench_dev
     from src.model.main import QwenInference
 
     model = QwenInference(model_name_or_path=model_name, max_new_tokens=4096, temperature=0.0,
                           gpu_memory_utilization=0.7, max_model_len=16384)
     model.load()
     try:
-        return bench_dev(f"/runs/evoagent_rsc/{run_id}", model, limit, commit=volume.commit)
+        return bench_dev(f"/runs/evoagent_rsc/{run_id}", model, limit, arms=arms.split(",") if arms else ARMS,
+                         commit=volume.commit)
     finally:
         volume.commit()
         try:
@@ -490,10 +491,10 @@ def run_bench(run_id: str, model_name: str, limit: int = 0) -> str:
 
 
 @app.local_entrypoint()
-def bench(run_id: str = "bench_v1", model: str = "Qwen/Qwen3-4B-Instruct-2507", limit: int = 0):
+def bench(run_id: str = "bench_v1", model: str = "Qwen/Qwen3-4B-Instruct-2507", limit: int = 0, arms: str = ""):
     from pathlib import Path
 
-    report = run_bench.remote(run_id, model, limit)
+    report = run_bench.remote(run_id, model, limit, arms)
     path = Path("runs", "evoagent_rsc", run_id, "report.md")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(report, encoding="utf-8")

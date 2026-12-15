@@ -10,6 +10,7 @@ charged for output it did not format as asked.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -19,6 +20,13 @@ from src.executor import evaluate
 from src.strategy.helpers import make_rsc_strategy, make_seed_strategy
 
 ARMS = ("evoagent_seed", "rsc")
+_JSON_PROGRAM = re.compile(r'"Program syntax"\s*:\s*"([^"]*)"')
+
+
+def any_program(raw: str) -> Optional[str]:
+    """The seed strategy's JSON field wherever it is, else any program the solver's parser finds."""
+    found = _JSON_PROGRAM.findall(raw or "")
+    return found[-1] if found else extract_program(raw)
 
 
 def build_arm(name: str, model):
@@ -36,7 +44,7 @@ def score(result, rows_by_id: dict) -> dict:
         table, gold_program = row.get("table") or [], row.get("answer") or ""
         gold = gold_value(str(row.get("exe_ans") or ""), gold_program, table)
         for prefix, program in (("", q.predicted_answer),
-                                ("lenient_", q.predicted_answer or extract_program(q.raw_output))):
+                                ("lenient_", q.predicted_answer or any_program(q.raw_output))):
             counts[prefix + "ea"] += ea_match(execute(program, table) if program else None, gold)
             counts[prefix + "pa"] += pa_match(program, gold_program)
         counts["no_program"] += not q.predicted_answer
