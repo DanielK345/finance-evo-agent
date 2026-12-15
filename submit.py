@@ -18,7 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.resolve()))
 
 from src.data import load_dataset
-from src.executor.prompts import build_prompt
+from src.executor.prompts import _SYSTEM_MESSAGE, build_prompt
+from src.executor.rsc import solve
 from src.evaluator.main import evaluate_program
 from src.model.main import QwenInference
 from src.model.helpers import extract_answer
@@ -75,8 +76,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--model",
         type=str,
-        default="QuantTrio/Qwen3.5-4B-AWQ",
-        help="HuggingFace model ID or local path for inference.",
+        default=None,
+        help="HuggingFace model ID or local path. Default: Qwen3-4B-Instruct-2507 for an rsc strategy, "
+             "else QuantTrio/Qwen3.5-4B-AWQ.",
+    )
+    parser.add_argument(
+        "--vote",
+        action="store_true",
+        help="rsc only: adaptive self-consistency vote over 5 answers for the final predictions.",
     )
     parser.add_argument(
         "--max-new-tokens",
@@ -121,6 +128,14 @@ def main() -> None:
         logger.error("Failed to load strategy: %s", e)
         sys.exit(1)
 
+    if args.vote:
+        if strategy.solver.kind != "rsc":
+            logger.error("--vote needs an rsc strategy.")
+            sys.exit(1)
+        strategy.solver.samples, strategy.solver.early_stop = 5, 1
+    if args.model is None:
+        args.model = "Qwen/Qwen3-4B-Instruct-2507" if strategy.solver.kind == "rsc" else "QuantTrio/Qwen3.5-4B-AWQ"
+
     logger.info("Loading test dataset splits...")
     try:
         ds = load_dataset()
@@ -147,47 +162,33 @@ def main() -> None:
     from tqdm import tqdm
     prompts = []
     test_items = []
+    use_rsc = strategy.solver.kind == "rsc"
     for row in tqdm(test_dataset, desc="Generating prompts", ascii=True):
-        pre_text = row.get("pre_text", [])
-        post_text = row.get("post_text", [])
-        table = row.get("table", [])
-        table_markdown = _format_table(table)
-        
-        passage_parts = []
-        if pre_text:
-            passage_parts.extend(pre_text)
-        if table_markdown:
-            passage_parts.append(table_markdown)
-        if post_text:
-            passage_parts.extend(post_text)
-        
-        passage = "\n".join(passage_parts)
-        
-        qa_block = row.get("qa", {})
-        question = qa_block.get("question", "")
-
-        user_message = build_prompt(strategy, passage, question)
-        formatted_prompt = model.format_prompt(
-            system_message=(
-                "Bạn là một trợ lý AI chuyên phân tích tài chính tiếng Việt. "
-                "Nhiệm vụ của bạn là viết chương trình dạng các hàm toán học để trả lời câu hỏi dựa trên văn bản và bảng số liệu được cung cấp."
-            ),
-            user_message=user_message,
-            enable_thinking=(strategy.cot_format != CoTFormat.NONE),
-        )
-        prompts.append(formatted_prompt)
+        # The loaded rows are flat (context, question): read them as evaluate() does.
+        question = row.get("question") or ""
+        if not use_rsc:
+            formatted_prompt = model.format_prompt(
+                system_message=_SYSTEM_MESSAGE,
+                user_message=build_prompt(strategy, row.get("context") or "", question),
+                enable_thinking=(strategy.cot_format != CoTFormat.NONE),
+            )
+            prompts.append(formatted_prompt)
         test_items.append({"row": row, "question": question})
 
-    # TODO: Set appropriate max generation bounds
-    model.max_new_tokens = 4096 if strategy.cot_format != CoTFormat.NONE else 256
-
-    logger.info("Running batch inference on test set...")
-    with tqdm(total=len(prompts), desc="Running inference", ascii=True) as pbar:
-        raw_outputs = model.generate_batch(
-            prompts,
-            cot_format=(strategy.cot_format != CoTFormat.NONE)
-        )
-        pbar.update(len(raw_outputs))
+    logger.info("Running inference on test set...")
+    if use_rsc:
+        solved = solve(strategy, [item["row"] for item in test_items], model)
+        answers = [(s.raw_output, s.program, s.value) for s in solved]
+    else:
+        model.max_new_tokens = 4096 if strategy.cot_format != CoTFormat.NONE else 256
+        raw_outputs = model.generate_batch(prompts, cot_format=(strategy.cot_format != CoTFormat.NONE))
+        answers = []
+        for item, out in zip(test_items, raw_outputs):
+            try:
+                value = evaluate_program(out.predicted_answer, item["row"]["table"])
+            except Exception:
+                value = None
+            answers.append((out.raw_output, out.predicted_answer, value))
 
     logger.info("Parsing programs and generating submission file at %s...", output_file)
     output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -199,16 +200,9 @@ def main() -> None:
         writer = csv.writer(f)
         writer.writerow(["id", "Usage", "predicted_value"])
 
-        for item, raw_out in tqdm(zip(test_items, raw_outputs), total=len(test_dataset), desc="Saving predictions", ascii=True):
+        for item, (raw_text, pred_program, pred_val) in zip(test_items, answers):
             row = item["row"]
             question = item["question"]
-            pred_program = raw_out.predicted_answer
-            
-            # Execute the program to get executed value
-            try:
-                pred_val = evaluate_program(pred_program, row["table"])
-            except Exception:
-                pred_val = None
             pred_val = clean_prediction_value(pred_val)
 
             usage = "Public"
@@ -217,7 +211,7 @@ def main() -> None:
             debug_records.append({
                 "id": row["id"],
                 "question": question,
-                "raw_output": raw_out.raw_output,
+                "raw_output": raw_text,
                 "program": pred_program,
                 "predicted_value": pred_val
             })

@@ -49,6 +49,9 @@ def run_smoke_test(
             model.max_new_tokens = 4096
         else:
             model.max_new_tokens = 256
+        # The most one question may spend: rsc writes an analysis and can draw several answers.
+        limit = (strategy.solver.max_new_tokens * max(1, strategy.solver.samples)
+                 if strategy.solver.kind == "rsc" else model.max_new_tokens)
 
         eval_result = evaluate(strategy, "smoke", smoke_dataset, model)
 
@@ -59,11 +62,11 @@ def run_smoke_test(
 
         # 5. Check for token truncation.
         avg_output = eval_result.total_output_tokens / len(eval_result.per_question)
-        if avg_output >= model.max_new_tokens * 0.9:
+        if avg_output >= limit * 0.9:
             logger.warning(
                 "Smoke test failed: average output tokens (%.1f) too close to limit (%d).",
                 avg_output,
-                model.max_new_tokens,
+                limit,
             )
             return False
 
@@ -92,6 +95,7 @@ def run_evoagent(
     afo_prob_latest: float = 0.3,
     progressive_reflections: bool = True,
     use_curriculum: bool = True,
+    seed_strategy: Optional[Strategy] = None,
 ) -> StrategyHistory:
     """
     Run the EvoAgent loop for up to T iterations.
@@ -105,7 +109,8 @@ def run_evoagent(
       2. Set model.max_new_tokens dynamically (4096 if CoT, 256 if direct).
       3. Evaluate on train subset (curriculum or slice) and dev split.
       4. Accumulate token usage in TokenBudget.
-      5. Reflect on errors (except on the last iteration T-1).
+      5. Reflect on train-split errors (except on the last iteration T-1);
+         dev is reserved for parent selection.
       6. Append/save strategies, evaluations, and reflections to the history file.
     """
     output_dir = Path(output_dir)
@@ -138,7 +143,7 @@ def run_evoagent(
         
         # 1. Propose strategy
         if iteration == 0:
-            strategy = make_seed_strategy()
+            strategy = seed_strategy or make_seed_strategy()
             logger.info("Iteration 0: Using seed strategy.")
         else:
             parent = select_parent_strategy(
@@ -208,10 +213,14 @@ def run_evoagent(
         _save_eval_result(train_result, output_dir, iteration, "train")
         _save_eval_result(dev_result, output_dir, iteration, "dev")
         
-        # 5. Reflect on errors (except last iteration)
+        # 5. Reflect on errors (except last iteration).
+        # Reflect on TRAIN failures only: dev is the selection set (best-parent / AFO),
+        # so feeding dev failures into the proposer would bias dev accuracy upward.
         if iteration < T - 1:
-            logger.info("Reflecting on errors...")
-            reflection, meta_tokens = reflect_self(strategy, dev_result, model, progressive_reflections)
+            logger.info("Reflecting on train errors...")
+            reflection, meta_tokens = reflect_self(
+                strategy, train_result, model, progressive=progressive_reflections
+            )
             budget.add_meta(meta_tokens)
             history.append_reflection(reflection)
             _save_reflection_json(reflection, output_dir, iteration)

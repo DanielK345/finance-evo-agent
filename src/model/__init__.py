@@ -3,6 +3,6 @@ Compatibility exports for the refactored model package.
 """
 
 from .helpers import extract_answer
-from .main import QwenInference
+from .main import GenerationResult, QwenInference
 
-__all__ = ["QwenInference", "extract_answer"]
+__all__ = ["GenerationResult", "QwenInference", "extract_answer"]

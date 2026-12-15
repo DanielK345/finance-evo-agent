@@ -119,6 +119,12 @@ def parse_args() -> argparse.Namespace:
         help="Maximum model context length for SGLang.",
     )
     parser.add_argument(
+        "--seed-strategy",
+        choices=["baseline", "rsc"],
+        default="baseline",
+        help="Iteration-0 strategy: EvoAgent's original prompt, or Retrieve-Solve-Check (greedy while evolving).",
+    )
+    parser.add_argument(
         "--temperature",
         type=float,
         default=0.0,
@@ -273,12 +279,13 @@ def main() -> None:
     # Run EvoAgent / Smoke Test
     # ----------------------------------------------------------------
     from src.harness.main import run_smoke_test, run_evoagent
-    from src.strategy.helpers import make_seed_strategy
+    from src.strategy.helpers import make_rsc_strategy, make_seed_strategy
+
+    seed = make_rsc_strategy() if args.seed_strategy == "rsc" else make_seed_strategy()
 
     if args.smoke_test:
         logger.info("Running pre-flight smoke test on seed strategy...")
-        seed_strategy = make_seed_strategy()
-        passed = run_smoke_test(seed_strategy, train_subset, model)
+        passed = run_smoke_test(seed, train_subset, model)
         if passed:
             logger.info("Smoke test PASSED!")
             print("\nSMOKE TEST PASSED!\n")
@@ -289,6 +296,7 @@ def main() -> None:
             sys.exit(1)
 
     history = run_evoagent(
+        seed_strategy=seed,
         T=args.T,
         train_dataset=train_subset,
         dev_dataset=dev_split,

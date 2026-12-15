@@ -15,11 +15,13 @@ image = (
     .add_local_dir(
         ".",
         remote_path="/evoagent",
-        ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders", "linux_venv*"]
+        ignore=[".venv", "runs", ".git", "__pycache__", ".pytest_cache", "*.pdf", "graders", "linux_venv*",
+                ".env", ".env.*", "finqa", "kaggle"]        # secrets and local data stay out of the image
     )
 )
 
 volume = modal.Volume.from_name("evoagent-runs", create_if_missing=True)
+hf_cache = modal.Volume.from_name("evoace-hf-cache", create_if_missing=True)
 
 @app.function(
     image=image,
@@ -30,12 +32,15 @@ volume = modal.Volume.from_name("evoagent-runs", create_if_missing=True)
     secrets=[modal.Secret.from_name("huggingface")],
     volumes={"/runs": volume},
 )
-def run():
-    """Self-optimization: Qwen guides itself."""
+def run(seed_strategy: str = "baseline"):
+    """Self-optimization: Qwen guides itself. seed_strategy="rsc" evolves Retrieve-Solve-Check in /runs/exp_rsc."""
     import os
     import subprocess
     import shutil
-    shutil.rmtree("/runs/exp_self", ignore_errors=True)
+    rsc = seed_strategy == "rsc"
+    out_dir = "/runs/exp_rsc" if rsc else "/runs/exp_self"
+    model_name = "Qwen/Qwen3-4B-Instruct-2507" if rsc else "QuantTrio/Qwen3.5-4B-AWQ"
+    shutil.rmtree(out_dir, ignore_errors=True)
     os.chdir("/evoagent")
     
     try:
@@ -44,10 +49,11 @@ def run():
                 "python", "main.py",
                 "--T", "5",
                 "--dataset", "local_financial_qa",
-                "--output-dir", "/runs/exp_self",
+                "--output-dir", out_dir,
+                "--seed-strategy", seed_strategy,
                 "--train-size", "200",
                 "--dev-size", "240",
-                "--model", "QuantTrio/Qwen3.5-4B-AWQ",
+                "--model", model_name,
                 "--gpu-memory-utilization", "0.7",
                 "--progressive-reflections",
                 "--use-curriculum",
@@ -80,7 +86,7 @@ def run():
     from pathlib import Path
     import json
     
-    history_path = Path("/runs/exp_self/history.jsonl")
+    history_path = Path(out_dir) / "history.jsonl"
     if history_path.exists():
         history = StrategyHistory(history_path)
         history.load()
@@ -100,7 +106,7 @@ def run():
                 for s in history.strategies
             ]
         }
-        proof_path = Path("/runs/exp_self/evolution_proof.json")
+        proof_path = Path(out_dir) / "evolution_proof.json"
         with open(proof_path, "w", encoding="utf-8") as f:
             json.dump(proof_data, f, ensure_ascii=False, indent=2)
         print(f"Generated evolution proof in volume: {proof_path}")
@@ -238,11 +244,11 @@ def run_smoke():
 
 
 @app.local_entrypoint()
-def main():
+def main(seed_strategy: str = "baseline"):
     """Run the full evolution loop and wait for completion."""
     print("Starting evolution run on Modal...")
     try:
-        run.remote()
+        run.remote(seed_strategy)
         print("Evolution run completed successfully!")
     except Exception as e:
         print(f"Error during evolution run: {e}")
@@ -319,7 +325,8 @@ def smoke():
     secrets=[modal.Secret.from_name("huggingface")],
     volumes={"/runs": volume},
 )
-def run_submit(strategy_volume_path: str, output_file: str = "/runs/submission.csv", limit: int = None):
+def run_submit(strategy_volume_path: str, output_file: str = "/runs/submission.csv", limit: int = None,
+               model: str = "", vote: bool = False):
     """Generate Kaggle test submission from a strategy."""
     import os
     import subprocess
@@ -365,9 +372,12 @@ def run_submit(strategy_volume_path: str, output_file: str = "/runs/submission.c
         "python", "submit.py",
         "--strategy-path", strategy_path,
         "--output-file", output_file,
-        "--model", "QuantTrio/Qwen3.5-4B-AWQ",
         "--gpu-memory-utilization", "0.7",
     ]
+    if model:
+        cmd.extend(["--model", model])
+    if vote:
+        cmd.append("--vote")
     if limit is not None:
         cmd.extend(["--limit", str(limit)])
     subprocess.run(
@@ -379,7 +389,8 @@ def run_submit(strategy_volume_path: str, output_file: str = "/runs/submission.c
 
 
 @app.local_entrypoint()
-def submit(strategy_path: str, output_file: str = "submission.csv", limit: int = None):
+def submit(strategy_path: str, output_file: str = "submission.csv", limit: int = None, model: str = "",
+           vote: bool = False):
     import os
     import subprocess
     import shutil
@@ -391,7 +402,7 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
         remote_output = output_file
 
     print(f"Generating test set predictions on Modal via strategy: {strategy_path}...")
-    run_submit.remote(strategy_path, remote_output, limit)
+    run_submit.remote(strategy_path, remote_output, limit, model, vote)
 
     # 1. Determine volume-relative path and local output path
     if remote_output.startswith("/runs/"):
@@ -452,4 +463,49 @@ def submit(strategy_path: str, output_file: str = "submission.csv", limit: int =
 
     # Cleanup temp directory
     shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+@app.function(
+    image=image,
+    gpu="A10G",
+    cpu=4,
+    memory=32768,
+    timeout=3600,
+    secrets=[modal.Secret.from_name("huggingface")],
+    volumes={"/runs": volume, "/hf-cache": hf_cache},
+)
+def run_bench(run_id: str, model_name: str, limit: int = 0, arms: str = "") -> str:
+    """EvoAgent seed strategy vs Retrieve-Solve-Check on dev (src/bench.py)."""
+    import os
+    import sys
+
+    os.environ["HF_HOME"] = "/hf-cache"
+    os.chdir("/evoagent")
+    sys.path.insert(0, "/evoagent")
+    from src.bench import ARMS, run_bench as bench_dev
+    from src.model.main import QwenInference
+
+    model = QwenInference(model_name_or_path=model_name, max_new_tokens=4096, temperature=0.0,
+                          gpu_memory_utilization=0.7, max_model_len=16384)
+    model.load()
+    try:
+        return bench_dev(f"/runs/evoagent_rsc/{run_id}", model, limit, arms=arms.split(",") if arms else ARMS,
+                         commit=volume.commit)
+    finally:
+        volume.commit()
+        try:
+            hf_cache.commit()
+        except Exception as exc:
+            print(f"hf-cache commit skipped: {exc}")
+
+
+@app.local_entrypoint()
+def bench(run_id: str = "bench_v1", model: str = "Qwen/Qwen3-4B-Instruct-2507", limit: int = 0, arms: str = ""):
+    from pathlib import Path
+
+    report = run_bench.remote(run_id, model, limit, arms)
+    path = Path("runs", "evoagent_rsc", run_id, "report.md")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(report, encoding="utf-8")
+    print(f"Saved {path}")
 
