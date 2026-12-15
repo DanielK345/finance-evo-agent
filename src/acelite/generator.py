@@ -31,6 +31,7 @@ class Prediction:
     votes: list = field(default_factory=list)       # sizes of the value groups (self-consistency)
     greedy_ea: Optional[bool] = None                # before the vote
     greedy_pa: Optional[bool] = None
+    calls: int = 1                                  # generations spent on this question
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -143,16 +144,34 @@ class Generator:
         return [[tuple(self.cache.data[key]) for key in ks] for ks in keys]
 
     def _vote(self, items, prompts, preds: list[Prediction], thinking: bool, cap: int) -> None:
-        """Majority vote over executed values; a tie goes to the greedy answer, whose program is kept if it wins."""
-        for it, p, outs in zip(items, preds, self._samples(prompts, self.cfg.samples - 1, cap)):
+        """
+        Majority vote over executed values; a tie goes to the greedy answer, whose program is kept if it wins.
+        With early_stop = m, m answers are sampled first and the remaining ones only for the questions where
+        one of those m does not equal the greedy value.
+        """
+        k = self.cfg.samples - 1
+        first = self.cfg.early_stop if 0 < self.cfg.early_stop < k else k
+
+        def run(it, raw, tout):
+            cut = thinking and tout >= cap and "</think>" not in raw
+            program = None if cut else extract_program(raw)
+            return program, execute(program, it.table) if program else None
+
+        drawn = self._samples(prompts, first, cap)
+        if first < k:
+            split = [i for i, (it, p, outs) in enumerate(zip(items, preds, drawn))
+                     if p.value is None or not all(v is not None and ea_match(v, p.value)
+                                                   for v in (run(it, raw, tout)[1] for raw, _, tout in outs))]
+            for i, outs in zip(split, self._samples([prompts[i] for i in split], k, cap)):
+                drawn[i] = outs
+        for it, p, outs in zip(items, preds, drawn):
             p.greedy_ea, p.greedy_pa = p.ea, p.pa
             cands = [(p.program, p.value, True)]
             for raw, tin, tout in outs:
                 p.tokens_in += tin
                 p.tokens_out += tout
-                cut = thinking and tout >= cap and "</think>" not in raw
-                program = None if cut else extract_program(raw)
-                cands.append((program, execute(program, it.table) if program else None, False))
+                p.calls += 1
+                cands.append((*run(it, raw, tout), False))
             program, value, p.votes = vote(cands)
             if program == p.program:
                 continue                                # the greedy answer won: nothing changes
@@ -174,6 +193,7 @@ class Generator:
             p, it = preds[i], items[i]
             p.tokens_in += tin
             p.tokens_out += tout
+            p.calls += 1
             program = extract_program(raw)
             value = execute(program, it.table) if program else None
             if value is None:
@@ -189,6 +209,7 @@ def summarize(preds: list[Prediction]) -> dict:
             "no_program": sum(not p.program for p in preds), "not_run": sum(p.value is None for p in preds),
             "repaired": sum(p.repaired for p in preds), "truncated": sum(p.truncated for p in preds),
             "avg_tokens_out": sum(p.tokens_out for p in preds) / n,
+            "avg_tokens_in": sum(p.tokens_in for p in preds) / n, "avg_calls": sum(p.calls for p in preds) / n,
             "greedy_ea": sum(p.ea if p.greedy_ea is None else p.greedy_ea for p in preds) / n,
             "greedy_pa": sum(p.pa if p.greedy_pa is None else p.greedy_pa for p in preds) / n,
             "unanimous": sum(len(p.votes) == 1 for p in preds) / n}

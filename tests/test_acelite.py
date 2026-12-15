@@ -14,6 +14,7 @@ from src.acelite.data import Item, load_split
 from src.acelite.dsl import canonical, execute, extract_program, pa_match, why_rejected
 from src.acelite.evaluate import evaluate_run, mcnemar
 from src.acelite.generator import Cache, Generator
+from src.acelite.memory import build_memory, note_of
 from src.acelite.model import FakeModel
 from src.acelite.playbook import Playbook
 from src.acelite.prompts import build_messages
@@ -276,3 +277,74 @@ def test_modal_app_is_importable_with_stubbed_volume():
     import run_acelite
 
     assert run_acelite.REMOTE_ROOT == "/runs/acelite"
+
+
+def test_adaptive_vote_stops_when_the_first_sample_agrees(tmp_path):
+    items = [Item(qid=q, question=q, table=TABLE, program="add(1, 2)", gold_val=3) for q in ("easy?", "split?")]
+
+    class Scripted(FakeModel):
+        def generate(self, prompts, max_tokens, temperature):
+            self.calls += 1
+            if temperature == 0:
+                return [("```plaintext\nprogram: add(1, 2)\n```", 10, 1) for _ in prompts]
+            return [("```plaintext\nprogram: add(2, 1)\n```" if "easy?" in p else
+                     "```plaintext\nprogram: add(5, 5)\n```", 10, 1) for p in prompts]
+
+    cfg = load_config(overrides={"generator": {"samples": 5, "early_stop": 1, "examples": 0}}).generator
+    easy, split = Generator(Scripted({}), cfg, cache=Cache(tmp_path / "c.jsonl")).run(items)
+    assert easy.calls == 2 and easy.votes == [2] and easy.ea and easy.tokens_in == 20
+    assert split.calls == 5 and split.votes == [4, 1] and not split.ea and split.greedy_ea
+
+
+def test_short_prompt():
+    m = build_messages("ctx", "Q?", "brief", prompt="ace_vi_short")
+    assert len(m[0]["content"]) < len(ACE_VI_SYSTEM_PROMPT) / 2 and "table_average" in m[0]["content"]
+    assert load_config(overrides={"generator": {"prompt": "ace_vi_short"}}).generator.prompt == "ace_vi_short"
+
+
+def test_case_memory(tmp_path):
+    solved = Item(qid="a", question="Tổng doanh thu hai năm?", table=TABLE, program="add(10, 30)", gold_val=40,
+                  exe_ans="40")
+    failed = Item(qid="b", question="Doanh thu tăng bao nhiêu?", table=TABLE, program="subtract(30, 10)",
+                  gold_val=20, exe_ans="20")
+    note = "Khi hỏi mức tăng, lấy giá trị kỳ mới trừ giá trị kỳ cũ."
+
+    class Scripted(FakeModel):
+        def generate(self, prompts, max_tokens, temperature):
+            out = []
+            for p in prompts:
+                last = json.loads(p)[-1]["content"]
+                if "Chương trình trên SAI" in last:
+                    out.append((f"Lưu ý: {note}", 1, 1))
+                    continue
+                asked = last.rsplit("Câu hỏi: ", 1)[1]
+                program = "add(10, 30)" if "Tổng" in asked else \
+                    "subtract(30, 10)" if note in asked else "add(1, 1)"
+                out.append((f"Phân tích ngắn.\n```plaintext\nprogram: {program}\n```", 1, 1))
+            return out
+
+    cfg = load_config(overrides={"generator": {"examples": 1}}).generator
+    bank = ExampleBank([solved, failed], 1)
+    memory, stats = build_memory(Generator(Scripted({}), cfg, bank, Cache(tmp_path / "c.jsonl")))
+    assert memory == {"a": {"analysis": "Phân tích ngắn.", "program": "add(10, 30)"}, "b": {"note": note}}
+    assert stats["solved"] == 1 and stats["failed"] == 1 and stats["notes_kept"] == 1
+    block = ExampleBank([solved], 1, memory).block(failed)
+    assert "Phân tích ngắn.\n```plaintext\nprogram: add(10, 30)" in block
+    assert f"Lưu ý khi giải: {note}" in ExampleBank([failed], 1, memory).block(solved)
+
+
+def test_note_that_copies_numbers_is_dropped():
+    item = Item(qid="q", question="Doanh thu 2020?", context="5310", program="add(5310, 1)")
+    assert note_of("Khi hỏi doanh thu, lấy 5310 làm giá trị gốc rồi cộng.", item) is None
+    assert note_of("Khi hỏi phần trăm, không nhân 100 ở bước cuối nhé.", item)
+
+
+def test_compare_builds_the_memory_first(tmp_path):
+    spec = tmp_path / "spec.yaml"
+    fake = (ROOT / "configs" / "acelite_fake.yaml").as_posix()
+    spec.write_text(f"config: {fake}\nmemory: {{file: memory.json, set: {{generator: {{examples: 3}}}}}}\n"
+                    "variants:\n  - {name: m, set: {generator: {examples: 3, memory: memory.json}}}\n",
+                    encoding="utf-8")
+    report = compare_run(str(spec), str(tmp_path / "out"), limit=12)
+    assert (tmp_path / "out" / "memory.json").is_file() and (tmp_path / "out" / "memory_stats.json").is_file()
+    assert "In tokens" in report and "| m |" in report

@@ -8,9 +8,10 @@ vinumqa  the kNN examples replace the two fixed ones inside the system prompt.
 
 from __future__ import annotations
 
-from .ace_vi_prompt import ACE_VI_SYSTEM_PROMPT, ACE_VI_TAILS, EXAMPLES_HEADER
+from .ace_vi_prompt import ACE_VI_SHORT_SYSTEM_PROMPT, ACE_VI_SYSTEM_PROMPT, ACE_VI_TAILS, EXAMPLES_HEADER
 from .vinumqa_prompt import EXAMPLES_START, QUESTION_START, USER_TAILS, USER_TEMPLATE, VINUMQA_SYSTEM_PROMPT
 
+NOTE_LABEL = "Lưu ý khi giải"
 RECALL_QUESTION = "Trước khi vào câu hỏi chính, bạn có nhớ những chiến lược đã học được từ các bài toán trước không?"
 RECALL_ANSWER = (
     "Đây là các chiến lược tôi đã rút ra khi giải các bài hỏi đáp tài chính tương tự. "
@@ -36,22 +37,28 @@ def system_message(examples: str = "") -> str:
     return text
 
 
-def user_message(prompt: str, context: str, question: str, reasoning: str, examples: str) -> str:
+def user_message(prompt: str, context: str, question: str, reasoning: str, examples: str, note: str = "") -> str:
     if prompt == "vinumqa":
         return USER_TEMPLATE.format(question=question, passage=context, tail=USER_TAILS[reasoning])
     parts = [EXAMPLES_HEADER + "\n" + examples.strip()] if examples.strip() else []
-    parts += [f"Bối cảnh:\n{context}\n\nCâu hỏi: {question}", ACE_VI_TAILS[reasoning]]
+    parts.append(f"Bối cảnh:\n{context}\n\nCâu hỏi: {question}")
+    if note:
+        parts.append(f"{NOTE_LABEL}: {note}")
+    parts.append(ACE_VI_TAILS[reasoning])
     return "\n\n".join(parts)
 
 
 def build_messages(context: str, question: str, reasoning: str, examples: str = "",
-                   bullets: list[str] | None = None, prompt: str = "ace_vi") -> list[dict]:
-    system = system_message(examples) if prompt == "vinumqa" else ACE_VI_SYSTEM_PROMPT
+                   bullets: list[str] | None = None, prompt: str = "ace_vi", note: str = "") -> list[dict]:
+    if prompt == "vinumqa":
+        system = system_message(examples)
+    else:
+        system = ACE_VI_SHORT_SYSTEM_PROMPT if prompt == "ace_vi_short" else ACE_VI_SYSTEM_PROMPT
     messages = [{"role": "system", "content": system}]
     if bullets:
         messages.append({"role": "user", "content": RECALL_QUESTION})
         messages.append({"role": "assistant", "content": RECALL_ANSWER.format(bullets="\n".join(bullets))})
-    messages.append({"role": "user", "content": user_message(prompt, context, question, reasoning, examples)})
+    messages.append({"role": "user", "content": user_message(prompt, context, question, reasoning, examples, note)})
     return messages
 
 

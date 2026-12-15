@@ -1,0 +1,30 @@
+# Retrieve-Solve-Check, steps 2 and 3, greedy answers on ViNumQA dev (Qwen3-4B-Instruct-2507).
+# knn_full is the current setup; knn_short swaps in the compact system prompt; memory_* add the case
+# memory built from train (memory.py). Adaptive voting is not run here: it was checked by replaying
+# bench_sc_v1 and is switched on with generator: {samples: 5, early_stop: 1}.
+config: configs/acelite.yaml
+memory:
+  file: memory.json
+  set:
+    model: {name: Qwen/Qwen3-4B-Instruct-2507}
+    generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true}
+variants:
+  - name: knn_full
+    set:
+      model: {name: Qwen/Qwen3-4B-Instruct-2507}
+      generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true}
+  - name: knn_short
+    against: knn_full
+    set:
+      model: {name: Qwen/Qwen3-4B-Instruct-2507}
+      generator: {prompt: ace_vi_short, reasoning: brief, examples: 3, repair: true}
+  - name: memory_full
+    against: knn_full
+    set:
+      model: {name: Qwen/Qwen3-4B-Instruct-2507}
+      generator: {prompt: ace_vi, reasoning: brief, examples: 3, repair: true, memory: memory.json}
+  - name: memory_short
+    against: knn_short
+    set:
+      model: {name: Qwen/Qwen3-4B-Instruct-2507}
+      generator: {prompt: ace_vi_short, reasoning: brief, examples: 3, repair: true, memory: memory.json}

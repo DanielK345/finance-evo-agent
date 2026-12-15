@@ -10,6 +10,7 @@ from typing import Optional
 
 from .data import Item
 from .dsl import ea_match, execute
+from .prompts import NOTE_LABEL
 
 _WORD = re.compile(r"[0-9a-zA-ZÀ-ỹ]+")
 _MULTIPLY_100 = re.compile(r"multiply\s*\(\s*(?:#\d+\s*,\s*100|100\s*,\s*#\d+)\s*\)", re.I)
@@ -61,10 +62,13 @@ class ExampleBank:
     k nearest TRAIN questions, shown as question / [row labels] / program / answer
     (a port of ViNumQA's KhoViDu, MIT). Train only, so it is legitimate on dev
     and test; a question never retrieves itself.
+
+    memory (memory.py) adds, per qid, the model's own analysis of a case it solved
+    or a verified note about a case it failed.
     """
 
-    def __init__(self, train: list[Item], k: int = 3):
-        self.k = k
+    def __init__(self, train: list[Item], k: int = 3, memory: Optional[dict] = None):
+        self.k, self.memory = k, memory or {}
         self.items = [it for it in train if not is_noisy(it)]
         self.bm25 = BM25([it.question for it in self.items], max_df=0.15)
         self._memo: dict[str, list[int]] = {}
@@ -79,13 +83,18 @@ class ExampleBank:
     def block(self, item: Item) -> str:
         parts = []
         for n, ex in enumerate(self.nearest(item), 1):
-            program = " ".join(ex.program.split())
+            case = self.memory.get(ex.qid, {})
+            program = " ".join((case.get("program") or ex.program).split())
             lines = [f"Ví dụ {n}:", f"Câu hỏi: {ex.question}"]
             if "table_" in program.lower():
                 labels = [str(r[0]).strip() for r in ex.table[1:] if isinstance(r, list) and r and str(r[0]).strip()]
                 if labels:
                     more = f" … (+{len(labels) - MAX_LABELS} hàng nữa)" if len(labels) > MAX_LABELS else ""
                     lines.append("Nhãn hàng của bảng: " + " | ".join(labels[:MAX_LABELS]) + more)
-            lines += ["Output:", f"program: {program}", f"answer: {ex.exe_ans}"]
-            parts.append("\n".join(lines))
+            if case.get("note"):
+                lines.append(f"{NOTE_LABEL}: {case['note']}")
+            answer = [f"program: {program}", f"answer: {ex.exe_ans}"]
+            if case.get("analysis"):                          # the shape the model is asked to answer in
+                answer = [case["analysis"], "```plaintext", *answer, "```"]
+            parts.append("\n".join(lines + ["Output:"] + answer))
         return "\n".join(parts)

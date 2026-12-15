@@ -16,14 +16,15 @@ from .config import load_config
 from .data import DATA_DIR
 from .data import load_split
 from .evaluate import data_dir_of, make_generator, mcnemar, predict, write_json
+from .memory import build_memory
 from .generator import summarize
 
 
 def render(rows: list[dict], model: str) -> str:
     lines = ["# Generator comparison (empty playbook)", "", f"Model {model}", "",
              "| Variant | Data | n | EA | PA | Greedy EA / PA | Unanimous | ΔEA (p) | No program | Not run | "
-             "Truncated | Repaired | Out tokens | Minutes |",
-             "|---|---|---:|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---:|"]
+             "Truncated | Repaired | Calls | In tokens | Out tokens | Minutes |",
+             "|---|---|---:|---:|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for r in rows:
         d = r.get("delta")
         delta = f"{100 * d['ea']:+.2f} vs {d['against']} ({d['p_value']:g})" if d else "-"
@@ -31,8 +32,26 @@ def render(rows: list[dict], model: str) -> str:
         greedy = f"{100 * r.get('greedy_ea', r['ea']):.2f} / {100 * r.get('greedy_pa', r['pa']):.2f}"
         lines.append(f"| {r['name']} | {where} | {r['n']} | {100 * r['ea']:.2f} | {100 * r['pa']:.2f} | {greedy} | "
                      f"{100 * r.get('unanimous', 1):.0f}% | {delta} | {r['no_program']} | "
-                     f"{r['not_run']} | {r['truncated']} | {r['repaired']} | {r['avg_tokens_out']:.0f} | {r['minutes']} |")
+                     f"{r['not_run']} | {r['truncated']} | {r['repaired']} | {r['avg_calls']:.2f} | {r['avg_tokens_in']:.0f} | "
+                     f"{r['avg_tokens_out']:.0f} | {r['minutes']} |")
     return "\n".join(lines) + "\n"
+
+
+def build_memory_file(spec: dict, out: Path, model, data_dir: Path, commit, limit: int):
+    """spec['memory'] = {file, set}: build <run>/<file> from the train split unless it exists."""
+    cfg = load_config(spec.get("config"), spec["memory"].get("set") or {})
+    target = out / spec["memory"].get("file", "memory.json")
+    if target.exists():
+        print(f"memory: reusing {target}", flush=True)
+        return model
+    gen, _, _ = make_generator(cfg, out, model, data_dir)
+    memory, stats = build_memory(gen, limit=limit, on_chunk=commit)
+    write_json(target, memory)
+    write_json(out / "memory_stats.json", stats)
+    print(f"memory: {stats}", flush=True)
+    if commit:
+        commit()
+    return gen.model
 
 
 def compare_run(spec_path: str, out_dir: str, model=None, commit=None, data_dir: Path = DATA_DIR,
@@ -43,6 +62,8 @@ def compare_run(spec_path: str, out_dir: str, model=None, commit=None, data_dir:
     out = Path(out_dir)
     rows: list[dict] = []
     correct: dict[str, list[bool]] = {}
+    if spec.get("memory"):                           # built once, before the variants that read it
+        model = build_memory_file(spec, out, model, data_dir, commit, limit)
     for variant in spec["variants"]:
         t0 = time.time()
         name = variant["name"]

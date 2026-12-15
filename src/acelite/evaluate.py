@@ -50,7 +50,11 @@ def make_generator(cfg, run: Path, model=None, data_dir: Path = DATA_DIR):
     dev = load_split("dev", data_dir, cfg.generator.prompt)
     if model is None:
         model = build_model(cfg, train + dev)
-    bank = ExampleBank(train, cfg.generator.examples) if cfg.generator.examples > 0 else None
+    memory = None
+    if cfg.generator.memory:
+        path = Path(cfg.generator.memory)
+        memory = json.loads((path if path.is_absolute() else Path(run) / path).read_text(encoding="utf-8"))
+    bank = ExampleBank(train, cfg.generator.examples, memory) if cfg.generator.examples > 0 else None
     return Generator(model, cfg.generator, bank, Cache(run / "gen_cache.jsonl")), train, dev
 
 

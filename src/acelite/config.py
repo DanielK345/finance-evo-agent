@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 REASONING = ("none", "brief", "think")
-PROMPTS = ("ace_vi", "vinumqa")
+PROMPTS = ("ace_vi", "ace_vi_short", "vinumqa")
 
 
 @dataclass
@@ -21,7 +21,7 @@ class ModelCfg:
 
 @dataclass
 class GeneratorCfg:
-    prompt: str = "ace_vi"             # ace_vi (plain context) | vinumqa (ViNumQA's prompt and layout)
+    prompt: str = "ace_vi"             # ace_vi | ace_vi_short (compact system prompt) | vinumqa (its own layout)
     reasoning: str = "brief"           # none | brief (short analysis) | think (thinking mode)
     temperature: float = 0.0           # Qwen advises > 0 (ViNumQA: 0.1) in think mode
     max_tokens: int = 1024             # per answer; think mode uses max_tokens_think
@@ -30,6 +30,8 @@ class GeneratorCfg:
     repair: bool = True                # rewrite once every program the executor rejects
     samples: int = 1                   # self-consistency: greedy answer + (samples - 1) sampled ones, majority vote
     sample_temperature: float = 0.7
+    early_stop: int = 0                # adaptive vote: stop once this many samples all equal greedy (0 = draw all)
+    memory: str = ""                   # case memory JSON added to the kNN examples; relative = in the run folder
 
 
 @dataclass
