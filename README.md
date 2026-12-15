@@ -26,6 +26,30 @@ Toàn bộ 584 câu dev của ViNumQA:
 - Một lần đo RSC khác cho 77.74 / 69.52. Chênh lệch giữa các lần chạy khoảng ±1.5 điểm EA.
 - Mốc so là strategy **seed, chưa tiến hoá**. Cấu hình RSC được chọn trên chính tập dev nên số dev hơi lạc quan.
 
+### Tập test ViNumQA (494 câu)
+
+Tập test không có đáp án nên **không tính được EA/PA ở local**; điểm chỉ có khi nộp `submission.csv` lên Kaggle.
+Số liệu của một lần chạy RSC có bỏ phiếu (Qwen3-4B-Instruct-2507, strategy seed chưa tiến hoá):
+
+| Số đo | Giá trị |
+|---|---|
+| Câu có chương trình chạy ra giá trị | 484 / 494 (10 câu còn lại ghi `0.0`) |
+| Câu được cứu nhờ bước sửa chương trình | 30 |
+| Câu chỉ cần 2 lần sinh (greedy + 1 mẫu) | 395 (80%) |
+| Số lần sinh mỗi câu | 2.65 |
+| Token vào / ra mỗi câu | 10.340 / 745 |
+| Chi phí Modal (A10G) | khoảng $0.37 |
+
+### FinQA tiếng Anh (có đáp án)
+
+Cùng model và cấu hình RSC, ví dụ kNN lấy từ train của FinQA. Số được tính lại bằng cách phát lại output đã lưu
+của một lần chạy trước qua solver hiện tại. Đây **không phải** tập test Kaggle, và dữ liệu FinQA không nằm trong repo.
+
+| Tập | RSC greedy (EA / PA) | RSC có bỏ phiếu (EA / PA) | Số lần sinh mỗi câu |
+|---|---|---|---:|
+| dev, 883 câu | 69.76 / 61.27 | 71.46 / 62.74 | 2.62 |
+| test, 1147 câu | 70.53 / 63.21 | **71.75 / 64.08** | 2.58 |
+
 ## Cách hoạt động
 
 ```mermaid
@@ -164,7 +188,8 @@ bỏ phiếu +2.4 (Qwen3). Code của các thử nghiệm này nằm ở các br
 ## Chưa làm
 
 - Chưa chạy vòng tiến hoá trên RSC, và chưa đo EvoAgent gốc **sau** tiến hoá.
-- Lệnh `main --seed-strategy rsc` và `submit --vote` chưa chạy thật trên Modal (`submit.py` mới kiểm bằng model giả).
+- Lệnh `main --seed-strategy rsc` chưa chạy thật trên Modal.
+- Chưa nộp Kaggle, nên chưa có điểm trên tập test ViNumQA.
 - Graders: stage 1 và 2 đạt. Stage 3 trượt một test có sẵn từ trước (proposer chọn 2 ví dụ, grader chờ 3).
   Stage 0, 4 và smoke cần file proof từ Modal.
 
