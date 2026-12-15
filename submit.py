@@ -179,6 +179,21 @@ def main() -> None:
     if use_rsc:
         solved = solve(strategy, [item["row"] for item in test_items], model)
         answers = [(s.raw_output, s.program, s.value) for s in solved]
+        # Test has no gold answers: this is what can be said about the run.
+        n = len(solved) or 1
+        summary = {
+            "model": args.model, "questions": len(solved), "vote": bool(args.vote),
+            "with_value": sum(s.value is not None for s in solved),
+            "repaired": sum("=== SỬA ===" in s.raw_output for s in solved),
+            "stopped_after_one_sample": sum(s.calls == 2 for s in solved) if args.vote else None,
+            "calls_per_question": round(sum(s.calls for s in solved) / n, 2),
+            "tokens_in_per_question": round(sum(s.input_tokens for s in solved) / n),
+            "tokens_out_per_question": round(sum(s.output_tokens for s in solved) / n),
+        }
+        summary_file = output_file.parent / f"{output_file.stem}_summary.json"
+        summary_file.parent.mkdir(parents=True, exist_ok=True)
+        summary_file.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        logger.info("RSC summary: %s", json.dumps(summary, ensure_ascii=False))
     else:
         model.max_new_tokens = 4096 if strategy.cot_format != CoTFormat.NONE else 256
         raw_outputs = model.generate_batch(prompts, cot_format=(strategy.cot_format != CoTFormat.NONE))
